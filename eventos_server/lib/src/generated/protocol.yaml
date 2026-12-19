@@ -1,16 +1,8 @@
-emailIdp:
-  - startOtpLogin:
-  - verifyOtpLoginCode:
-  - finishOtpLogin:
-  - finishOtpRegistration:
+account:
   - login:
-  - startRegistration:
-  - verifyRegistrationCode:
-  - finishRegistration:
-  - startPasswordReset:
-  - verifyPasswordResetCode:
-  - finishPasswordReset:
-  - hasAccount:
+  - startLink:
+  - register:
+  - requestReset:
 jwtRefresh:
   - refreshAccessToken:
 greeting:

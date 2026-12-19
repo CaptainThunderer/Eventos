@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:eventos/client.dart';
 import 'package:eventos/main.dart';
-import 'package:eventos/softly.dart';
+import 'package:eventos/print_theme.dart';
 import 'package:eventos_client/eventos_client.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -130,7 +130,7 @@ void main() {
         addTearDown(() => tester.binding.setSurfaceSize(null));
         await tester.pumpWidget(
           MaterialApp(
-            theme: softly(),
+            theme: printTheme(),
             home: const Scaffold(body: Desk()),
           ),
         );

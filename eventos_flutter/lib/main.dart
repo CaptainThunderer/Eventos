@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:serverpod_auth_idp_flutter/serverpod_auth_idp_flutter.dart';
 import 'client.dart';
 import 'screens/sign_in_screen.dart';
-import 'softly.dart';
+import 'print_theme.dart';
 part 'operations.dart';
 
 void main() async {
@@ -23,23 +23,9 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     title: 'EVENTOS',
-    theme: softly(),
-    home: Scaffold(
-      appBar: AppBar(title: const Brand(), centerTitle: true),
-      body: const SafeArea(
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: IgnorePointer(
-                child: RepaintBoundary(
-                  child: CustomPaint(painter: PaperGrain()),
-                ),
-              ),
-            ),
-            Positioned.fill(child: SignInScreen(child: Desk())),
-          ],
-        ),
-      ),
+    theme: printTheme(),
+    home: const Scaffold(
+      body: SafeArea(child: SignInScreen(child: Desk())),
     ),
   );
 }
@@ -190,15 +176,9 @@ class _DeskState extends State<Desk> {
         margin: const EdgeInsets.only(bottom: 14),
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: tint ?? (dark ? sage : Colors.white),
-          boxShadow: const [
-            BoxShadow(
-              blurRadius: 22,
-              offset: Offset(0, 6),
-              color: Color(0x09292524),
-            ),
-          ],
-          borderRadius: BorderRadius.circular(28),
+          color: tint ?? (dark ? wash : stock),
+          border: Border.all(color: ink, width: 1.5),
+          boxShadow: const [BoxShadow(offset: Offset(3, 3), color: ink)],
         ),
         child: DefaultTextStyle.merge(
           style: TextStyle(
@@ -213,7 +193,7 @@ class _DeskState extends State<Desk> {
           ),
         ),
       );
-  Widget label(String s, {Color color = green}) => Text(
+  Widget label(String s, {Color color = ink}) => Text(
     s.toUpperCase(),
     style: TextStyle(
       fontWeight: FontWeight.w800,
@@ -231,7 +211,7 @@ class _DeskState extends State<Desk> {
         style: TextStyle(
           fontFamily: 'Reenie Beanie',
           fontSize: 32,
-          color: green,
+          color: ink,
         ),
       ),
       gap,
@@ -471,7 +451,7 @@ class _DeskState extends State<Desk> {
           'timeout': 'Review timed out',
           'stale': 'Superseded request',
         }[r['status']]!,
-        color: review ? coral : green,
+        color: review ? alert : ink,
       ),
       gap,
       Text('${p["name"]} · ${r["role"]} · ${r["target"]} v${r["revision"]}'),
@@ -517,7 +497,7 @@ class _DeskState extends State<Desk> {
       panel([
         label(
           'Event #$id   /   ${owner ? "Organizer" : "Staff"}',
-          color: mint,
+          color: muted,
         ),
         gap,
         Text(d['name'], style: title),
@@ -535,13 +515,13 @@ class _DeskState extends State<Desk> {
         if (open)
           Text(
             'Slots held until ${time(d["deadline"])}',
-            style: const TextStyle(color: mint),
+            style: const TextStyle(color: muted),
           ),
         if (d['engine'] != null) Text('Replanned via ${d["engine"]}'),
       ], dark: true),
       if (d['problem'] != null)
         panel([
-          label('Manual recovery required', color: coral),
+          label('Manual recovery required', color: alert),
           Text(d['problem']),
           if (d['partial'] != null) ...[
             gap,
@@ -630,7 +610,7 @@ class _DeskState extends State<Desk> {
           Text(
             '${p["disrupted"] ? "Disrupted" : "Official"}   ${slot(p["live"])}',
             style: TextStyle(
-              color: p['disrupted'] ? coral : green,
+              color: p['disrupted'] ? alert : ink,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -742,7 +722,7 @@ class _DeskState extends State<Desk> {
               'No valid offer remains. Coordinate a new session with the affected people. Rejected or past times cannot be committed.',
             )
           else ...[
-            label('Organizer override', color: coral),
+            label('Organizer override', color: alert),
             gap,
             const Text(
               'Commit despite missing responses. The reason and your account ID will be recorded.',
@@ -847,7 +827,7 @@ class _DeskState extends State<Desk> {
           if (offline)
             const Text(
               'Connection lost · retrying',
-              style: TextStyle(color: coral),
+              style: TextStyle(color: alert),
             ),
           if (data == null) ...setup() else ...dashboard(data!),
         ],

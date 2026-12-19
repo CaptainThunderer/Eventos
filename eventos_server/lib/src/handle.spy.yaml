@@ -1,0 +1,16 @@
+class: Handle
+serverOnly: true
+table: event_handle
+fields:
+  username: String
+  account: String
+  loginAddress: String
+  fullName: String
+  contact: String?
+indexes:
+  event_username_unique:
+    fields: username
+    unique: true
+  event_account_unique:
+    fields: account
+    unique: true

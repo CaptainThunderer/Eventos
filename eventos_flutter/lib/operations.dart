@@ -284,7 +284,7 @@ extension _Operations on _DeskState {
     final i = t['index'] as int, p = d['people'][i], state = t['status'];
     final owner = d['owner'] as bool;
     final canWork = t['assigned'] && !p['disrupted'];
-    final alert =
+    final disrupted =
         ['blocked', 'requires review'].contains(state) || p['disrupted'];
     final complete = state == 'completed';
     return panel([
@@ -321,11 +321,11 @@ extension _Operations on _DeskState {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
             decoration: BoxDecoration(
-              color: alert
-                  ? peach
+              color: disrupted
+                  ? caution
                   : complete || state == 'ready'
-                  ? sage
-                  : lavender,
+                  ? wash
+                  : wash,
               borderRadius: BorderRadius.circular(14),
             ),
             child: Text(
@@ -343,7 +343,7 @@ extension _Operations on _DeskState {
         style: const TextStyle(fontWeight: FontWeight.bold),
       ),
       if (t['fixed'])
-        const Text('Protected start', style: TextStyle(color: green)),
+        const Text('Protected start', style: TextStyle(color: ink)),
       if (t['first'] != 0 || t['last'] != 99)
         Text(
           'Allowed starts   ${when(d, t["first"])} – ${when(d, t["last"] == 99 ? d["horizon"] - 1 : t["last"])}',
@@ -358,7 +358,7 @@ extension _Operations on _DeskState {
           'Proposed   ${when(d, p["offer"])}',
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
-      if (canWork && !complete && !alert) ...[
+      if (canWork && !complete && !disrupted) ...[
         gap,
         if (['ready', 'in progress'].contains(state))
           button(
@@ -381,7 +381,7 @@ extension _Operations on _DeskState {
                 onPressed: () => reportIssue(d, t, false),
                 child: const Text(
                   'Report blocker',
-                  style: TextStyle(color: coral),
+                  style: TextStyle(color: alert),
                 ),
               ),
             ],
@@ -440,7 +440,7 @@ extension _Operations on _DeskState {
   Widget incidentCard(Data d, Data issue) {
     final t = d['tasks'][issue['index']], advice = issue['advice'];
     return panel([
-      label('${issue["kind"]} · ${issue["outcome"]}', color: coral),
+      label('${issue["kind"]} · ${issue["outcome"]}', color: alert),
       gap,
       Text(t['title'], style: title.copyWith(fontSize: 22)),
       Text(time(issue['at'])),
@@ -660,7 +660,7 @@ extension _Operations on _DeskState {
           if (r['editorial']['priority'] != null)
             Text('Recommendation · ${r["editorial"]["priority"]}'),
         ],
-      ], tint: lavender),
+      ], tint: wash),
       if (r != null) ...[
         panel([
           label('Observed results'),
@@ -736,7 +736,7 @@ extension _Operations on _DeskState {
           for (final incident in r['timeline'])
             if (incident['advice'] != null)
               Text('AI suggestion · ${incident["advice"]["recommendation"]}'),
-        ], tint: sage),
+        ], tint: wash),
       ],
     ];
   }
@@ -782,7 +782,7 @@ extension _Operations on _DeskState {
           ),
           if (d['phase'] != 'scheduled')
             Text('Recovery v${d["version"]} · ${d["phase"]}'),
-        ], tint: sage),
+        ], tint: wash),
       SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
@@ -793,10 +793,10 @@ extension _Operations on _DeskState {
                 child: ChoiceChip(
                   selected: section == j,
                   showCheckmark: false,
-                  shape: const StadiumBorder(),
+                  shape: const RoundedRectangleBorder(),
                   side: BorderSide.none,
                   selectedColor: ink,
-                  backgroundColor: lavender,
+                  backgroundColor: wash,
                   labelStyle: TextStyle(
                     color: section == j ? Colors.white : ink,
                     fontWeight: FontWeight.w600,
@@ -811,13 +811,13 @@ extension _Operations on _DeskState {
       gap,
       if (section != 1 && d['problem'] != null)
         panel([
-          label('Manual review', color: coral),
+          label('Manual review', color: alert),
           Text(d['problem']),
-        ], tint: peach),
+        ], tint: caution),
       if (section == 0) ...[
         if (alerts > 0 || d['phase'] == 'open' || d['phase'] == 'draft')
           panel([
-            label('Needs attention', color: coral),
+            label('Needs attention', color: alert),
             Text('$alerts open reviews · Recovery ${d["phase"]}'),
             TextButton(
               onPressed: () => switchSection(
@@ -825,7 +825,7 @@ extension _Operations on _DeskState {
               ),
               child: const Text('Review next action'),
             ),
-          ], tint: peach),
+          ], tint: caution),
         if (tasks.isEmpty)
           panel([
             const Text('No tasks assigned. Check Timeline for your schedule.'),
@@ -877,7 +877,7 @@ extension _Operations on _DeskState {
               onPressed: () => switchSection(1),
               child: const Text('Invitations, roles and timeline'),
             ),
-          ], tint: lavender),
+          ], tint: wash),
       ] else if (section == 1)
         ...event(d)
       else if (section == 2) ...[
@@ -889,7 +889,7 @@ extension _Operations on _DeskState {
               'Report a blocker from a task or a time conflict from the timeline.',
             ),
           ]),
-        for (final issue in issues.reversed) incidentCard(d, issue),
+        for (final issue in issues) incidentCard(d, issue),
         for (final r in d['reports'].reversed)
           requestPanel(d, r, (s) => when(d, s)),
       ] else if (owner)
