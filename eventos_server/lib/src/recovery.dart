@@ -6,6 +6,7 @@ part 'conflict_policy.dart';
 part 'operations.dart';
 part 'incidents.dart';
 part 'performance.dart';
+part 'membership.dart';
 
 typedef Data = Map<String, dynamic>;
 
@@ -110,7 +111,7 @@ class Recovery {
         names.length < 2 ||
         names.length > 5 ||
         names.any((n) => n.trim().isEmpty || n.length > 40) ||
-        names.toSet().length != names.length) {
+        names.map(normalized).toSet().length != names.length) {
       throw ArgumentError('Check event and participant names');
     }
     return Recovery({
@@ -381,6 +382,8 @@ class Recovery {
             'performance',
             'incidents',
             'lastIncident',
+            'applicants',
+            'organization',
             'options',
             'partial',
           ].contains(e.key))
@@ -438,7 +441,13 @@ class Recovery {
             'live': p['live'],
             'disrupted': p['disrupted'],
             'mine': p['user'] == user,
-            if (owner && p['user'] == null) 'invite': p['invite'],
+            'inactive': p['inactive'] == true,
+            if (owner) 'blocked': p['blocked'],
+            if (owner &&
+                p['user'] == null &&
+                p['inactive'] != true &&
+                !finished)
+              'invite': p['invite'],
             if (visible && p['disrupted'] && state['problem'] == null)
               'offer': p['offer'],
             'status': visible || !p['disrupted'] || p['status'] == 'accepted'

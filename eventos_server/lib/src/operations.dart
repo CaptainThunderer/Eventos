@@ -58,7 +58,11 @@ extension Operations on Recovery {
         startAt(0) <= now ||
         name.isEmpty ||
         name.length > 40 ||
-        people.any((p) => p['name'] == name || taskOf(p)['started'] != null)) {
+        people.any(
+          (p) =>
+              normalized(p['name']) == normalized(name) ||
+              taskOf(p)['started'] != null,
+        )) {
       return 'invalid';
     }
     final person = <String, dynamic>{
@@ -151,6 +155,7 @@ extension Operations on Recovery {
         staff is! int ||
         staff < 0 ||
         staff >= people.length ||
+        people[staff]['inactive'] == true ||
         input['fixed'] is! bool ||
         ![
           'minutes',

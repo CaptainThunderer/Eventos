@@ -167,6 +167,31 @@ class EndpointRecovery extends _isc.EndpointRef {
     },
   );
 
+  _ida.Future<int> host(
+    String organization,
+    String name,
+    List<String> names,
+    List<String> assignments,
+    DateTime start,
+  ) => caller.callServerEndpoint<int>(
+    'recovery',
+    'host',
+    {
+      'organization': organization,
+      'name': name,
+      'names': names,
+      'assignments': assignments,
+      'start': start,
+    },
+  );
+
+  _ida.Future<String> requestSeat(String code) =>
+      caller.callServerEndpoint<String>(
+        'recovery',
+        'requestSeat',
+        {'code': code},
+      );
+
   _ida.Future<String> update(
     int eventId,
     String action,

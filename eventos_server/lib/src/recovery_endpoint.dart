@@ -1,14 +1,44 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:io';
 import 'dart:convert';
 import 'package:serverpod/serverpod.dart';
 import 'generated/protocol.dart';
+import 'limits.dart';
 import 'recovery.dart';
 import 'workflow.dart';
 import 'adviser.dart';
 import 'lifecycle.dart';
 
 int _now() => DateTime.now().millisecondsSinceEpoch;
+
+// A transaction-level lock serializes only potential collisions. The unique
+// database index remains authoritative across processes.
+Future<String> _freshCode(Session session, Transaction tx) async {
+  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  final random = Random.secure();
+  for (var i = 0; i < 5; i++) {
+    final candidate =
+        'EV-${List.generate(
+          16,
+          (_) => alphabet[random.nextInt(alphabet.length)],
+        ).join()}';
+    await session.db.unsafeQuery(
+      'SELECT pg_advisory_xact_lock(hashtext(@code))',
+      parameters: QueryParameters.named({'code': candidate}),
+      transaction: tx,
+    );
+    if (await RecoveryEvent.db.findFirstRow(
+          session,
+          where: (t) => t.joinCode.equals(candidate),
+          transaction: tx,
+        ) ==
+        null) {
+      return candidate;
+    }
+  }
+  throw StateError('No available code');
+}
 
 class RecoveryEndpoint extends Endpoint {
   @override
@@ -39,6 +69,33 @@ class RecoveryEndpoint extends Endpoint {
         'owner': owner,
         'name': r.state['name'],
         'start': r.state['start'],
+        'status': r.status,
+        'end':
+            r.state['finishedAt'] ??
+            r.people
+                .map(
+                  (p) =>
+                      r.startAt(p['live']) +
+                      (taskOf(p)['minutes'] as int) * 60000,
+                )
+                .reduce(max),
+        if (owner) ...{
+          'organization': r.state['organization'] ?? 'Personal',
+          'staff': [
+            for (final p in r.people)
+              if (p['inactive'] != true)
+                {
+                  'name': p['name'],
+                  'role': p['role'],
+                  'claimed': p['user'] != null,
+                },
+          ],
+          'incidentCount': r.incidents.length,
+          'requests': r.applicants.length,
+          'reviews': r.pending.length,
+          'outcome': r.state['official'],
+          'reported': r.state['performance'] != null,
+        },
         'phase': owner ? r.phase : null,
         'tasks': tasks.length,
         'completed': tasks.where((t) => t['status'] == 'completed').length,
@@ -54,19 +111,92 @@ class RecoveryEndpoint extends Endpoint {
     String name,
     List<String> names,
     DateTime start,
+  ) => host(
+    session,
+    'Personal',
+    name,
+    names,
+    List.filled(names.length, 'Participant'),
+    start,
+  );
+
+  Future<int> host(
+    Session session,
+    String organization,
+    String name,
+    List<String> names,
+    List<String> assignments,
+    DateTime start,
   ) async {
-    if (!start.isAfter(DateTime.now())) {
-      throw ArgumentError('Choose a future start');
+    final org = organization.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (!start.isAfter(DateTime.now()) ||
+        org.isEmpty ||
+        org.length > 80 ||
+        names.length != assignments.length ||
+        !assignments.every(roles.contains)) {
+      throw ArgumentError('Check event details');
     }
-    final plan = Recovery.setup(name, names, start.millisecondsSinceEpoch);
-    final row = await RecoveryEvent.db.insertRow(
-      session,
-      RecoveryEvent(
-        owner: session.authenticated!.userIdentifier,
-        data: jsonEncode(plan.state),
-      ),
+    final plan = Recovery.setup(
+      name.trim(),
+      names.map((n) => n.trim()).toList(),
+      start.millisecondsSinceEpoch,
     );
-    return row.id!;
+    plan.state['organization'] = org;
+    for (final (i, p) in plan.people.indexed) {
+      p['role'] = assignments[i];
+    }
+    final owner = session.authenticated!.userIdentifier;
+    return session.db.transaction((tx) async {
+      final code = await _freshCode(session, tx);
+      final row = await RecoveryEvent.db.insertRow(
+        session,
+        RecoveryEvent(
+          owner: owner,
+          joinCode: code,
+          data: jsonEncode(plan.state),
+        ),
+        transaction: tx,
+      );
+      return row.id!;
+    });
+  }
+
+  Future<String> requestSeat(Session session, String code) async {
+    final user = session.authenticated!.userIdentifier;
+    if (!await permit(session, 'code/$user', 10)) return 'limited';
+    final key = code.trim().toUpperCase();
+    if (key.length != 19) return 'invalid';
+    return session.db.transaction((tx) async {
+      final row = await RecoveryEvent.db.findFirstRow(
+        session,
+        where: (t) => t.joinCode.equals(key),
+        transaction: tx,
+        lockMode: LockMode.forUpdate,
+      );
+      if (row == null || row.joinCode != key) return 'invalid';
+      final plan = Recovery(jsonDecode(row.data));
+      if (plan.finished) return 'invalid';
+      if (row.owner == user || plan.people.any((p) => p['user'] == user)) {
+        return 'member';
+      }
+      if (plan.applicants.any((a) => a['account'] == user)) return 'pending';
+      if (plan.applicants.length >= 30) return 'full';
+      final handle = await Handle.db.findFirstRow(
+        session,
+        where: (t) => t.account.equals(user),
+        transaction: tx,
+      );
+      plan.applicants.add({
+        'account': user,
+        'name': handle == null
+            ? user
+            : '${handle.fullName} (@${handle.username})',
+      });
+      plan.record('membership_requested', _now(), detail: user);
+      row.data = jsonEncode(plan.state);
+      await RecoveryEvent.db.updateRow(session, row, transaction: tx);
+      return 'pending';
+    });
   }
 
   Future<String> update(
@@ -130,6 +260,11 @@ Future<String> _update(
   final apiKey = session.passwords['geminiApiKey'];
   final aiEnabled = apiKey?.trim().isNotEmpty == true;
   Data? suggestion;
+  if (action == 'join' &&
+      user != null &&
+      !await permit(session, 'invite/$id/$user', 10)) {
+    return 'limited';
+  }
   if (action == 'prioritize') {
     final snapshot = await RecoveryEvent.db.findById(session, id);
     if (snapshot == null || snapshot.owner != user) return 'denied';
@@ -187,6 +322,7 @@ Future<String> _update(
       return code;
     }
 
+    if (plan.finished && action != 'read') return refuse('denied');
     if (callback) {
       if (person == null ||
           person['token'] != detail ||
@@ -194,11 +330,26 @@ Future<String> _update(
         return refuse('stale');
       }
     } else if (action == 'join') {
-      final seat = people.where((p) => p['invite'] == detail).firstOrNull;
+      if (detail.length != 24) return refuse('invalid');
+      final seat = people
+          .where((p) => p['inactive'] != true && p['invite'] == detail)
+          .firstOrNull;
       if (seat == null || seat['user'] != null && seat['user'] != user) {
         return refuse('invalid');
       }
-      seat['user'] = user;
+      if (seat['user'] == null) {
+        if (user != row.owner && people.any((p) => p['user'] == user)) {
+          return refuse('duplicate');
+        }
+        seat['user'] = user;
+        plan.applicants.removeWhere((a) => a['account'] == user);
+        plan.record(
+          'private_invitation_claimed',
+          now,
+          person: seat,
+          detail: user,
+        );
+      }
     } else if (!internal && !owner && !people.any((p) => p['user'] == user)) {
       return refuse('denied');
     }
@@ -378,17 +529,38 @@ Future<String> _update(
           case 'performance':
             plan.state['performance'] = plan.summarize(now);
             plan.record('report_generated', now, detail: user);
-          case 'role':
-            if (person == null || !roles.contains(detail)) {
+          case 'assignSeat':
+          case 'declineSeat':
+            status = plan.decideSeat(command, value, detail, user!, now);
+          case 'rotateCode':
+          case 'revokeCode':
+            if (detail != (row.joinCode ?? '')) return refuse('stale');
+            row.joinCode = command == 'rotateCode'
+                ? await _freshCode(session, tx)
+                : null;
+            plan.applicants.clear();
+            plan.record(
+              command == 'rotateCode' ? 'code_regenerated' : 'code_revoked',
+              now,
+              detail: user,
+            );
+          case 'finishEvent':
+            if (!plan.settled ||
+                plan.incidents.any((i) => i['outcome'] == 'review') ||
+                people.any((p) => taskOf(p)['status'] != 'completed')) {
               return refuse('invalid');
             }
-            person['role'] = detail;
-            plan.record(
-              'role_assigned',
-              now,
-              person: person,
-              detail: '$user · $detail',
-            );
+            plan.state['finishedAt'] = now;
+            plan.state['performance'] = plan.summarize(now);
+            plan.applicants.clear();
+            row.joinCode = null;
+            plan.record('event_completed', now, detail: user);
+            plan.record('report_generated', now, detail: user);
+          case 'role':
+          case 'rename':
+          case 'deactivate':
+          case 'availability':
+            status = plan.editSeat(command, value, detail, user!, now);
           case 'policy':
             if (value != 0 && value != 1) return refuse('invalid');
             plan.state['expertPolicy'] = value == 1;
@@ -459,7 +631,7 @@ Future<String> _update(
         selected: selected,
       );
     }
-    if (status == 'ok') plan.refreshPriorities(now);
+    if (status == 'ok' && !plan.finished) plan.refreshPriorities(now);
     final encoded = jsonEncode(plan.state);
     if (encoded != row.data) {
       row.data = encoded;
@@ -504,6 +676,9 @@ Future<String> _update(
     return jsonEncode({
       ...plan.view(user!, owner, now),
       if (owner) ...{
+        'joinCode': row.joinCode,
+        'applicants': plan.applicants,
+        'organization': plan.state['organization'] ?? 'Personal',
         'aiEnabled': aiEnabled,
         'operationsEnabled': operationsEnabled,
         'clientCopy': plan.phase == 'committed' ? clientCopy(plan) : null,

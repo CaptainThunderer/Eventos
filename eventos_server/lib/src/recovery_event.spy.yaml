@@ -5,6 +5,10 @@ fields:
   owner: String
   data: String
   expires: DateTime?
+  joinCode: String?
 indexes:
+  recovery_join_code:
+    fields: joinCode
+    unique: true
   recovery_expiry:
     fields: expires

@@ -284,6 +284,68 @@ class Endpoints extends _is.EndpointDispatch {
                     params['start'],
                   ),
         ),
+        'host': _is.MethodConnector(
+          name: 'host',
+          params: {
+            'organization': _is.ParameterDescription(
+              name: 'organization',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'name': _is.ParameterDescription(
+              name: 'name',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'names': _is.ParameterDescription(
+              name: 'names',
+              type: _is.getType<List<String>>(),
+              nullable: false,
+            ),
+            'assignments': _is.ParameterDescription(
+              name: 'assignments',
+              type: _is.getType<List<String>>(),
+              nullable: false,
+            ),
+            'start': _is.ParameterDescription(
+              name: 'start',
+              type: _is.getType<DateTime>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['recovery'] as _i6i0fc1w.RecoveryEndpoint).host(
+                    session,
+                    params['organization'],
+                    params['name'],
+                    params['names'],
+                    params['assignments'],
+                    params['start'],
+                  ),
+        ),
+        'requestSeat': _is.MethodConnector(
+          name: 'requestSeat',
+          params: {
+            'code': _is.ParameterDescription(
+              name: 'code',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['recovery'] as _i6i0fc1w.RecoveryEndpoint)
+                  .requestSeat(
+                    session,
+                    params['code'],
+                  ),
+        ),
         'update': _is.MethodConnector(
           name: 'update',
           params: {
