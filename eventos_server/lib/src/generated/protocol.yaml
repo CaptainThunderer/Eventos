@@ -16,6 +16,7 @@ jwtRefresh:
 greeting:
   - hello:
 recovery:
+  - overview:
   - create:
   - update:
 acknowledgment:

@@ -14,6 +14,41 @@ class RecoveryEndpoint extends Endpoint {
   @override
   bool get requireLogin => true;
 
+  /// Each organizer owns a workspace. Claimed seats grant event-only membership.
+  Future<String> overview(Session session) async {
+    final user = session.authenticated!.userIdentifier;
+    final rows = await session.db.unsafeQuery(
+      '''SELECT id, owner, data FROM recovery_event
+         WHERE owner = @actor OR EXISTS (
+           SELECT 1 FROM jsonb_array_elements(CAST(data AS jsonb)->'people') member
+           WHERE member->>'user' = @actor
+         ) ORDER BY id DESC''',
+      parameters: QueryParameters.named({'actor': user}),
+    );
+    final events = <Data>[];
+    for (final row in rows) {
+      final r = Recovery(jsonDecode(row[2] as String));
+      final owner = row[1] == user;
+      if (!owner && !r.people.any((p) => p['user'] == user)) continue;
+      final tasks = [
+        for (final (i, p) in r.people.indexed)
+          if (owner || r.assigned(i, user)) taskOf(p),
+      ];
+      events.add({
+        'id': row[0],
+        'owner': owner,
+        'name': r.state['name'],
+        'start': r.state['start'],
+        'phase': owner ? r.phase : null,
+        'tasks': tasks.length,
+        'completed': tasks.where((t) => t['status'] == 'completed').length,
+        if (owner)
+          'open': r.incidents.where((i) => i['outcome'] == 'review').length,
+      });
+    }
+    return jsonEncode(events);
+  }
+
   Future<int> create(
     Session session,
     String name,
@@ -177,6 +212,7 @@ Future<String> _update(
       case 'read':
       case 'join':
         break;
+      case 'observe':
       case 'startTask':
       case 'finishTask':
       case 'blockTask':
@@ -235,6 +271,11 @@ Future<String> _update(
         if (!owner) return refuse('denied');
         if (version != plan.version) return refuse('stale');
         switch (command) {
+          case 'incidentPolicy':
+            status = plan.setIncidentPolicy(objectInput(detail), user!, now);
+          case 'verifySeverity':
+          case 'emergency':
+            status = plan.triage(value, command, detail, user!, now);
           case 'appendActivity':
             status = plan.appendActivity(detail, value, user!, now);
           case 'confirmCause':
@@ -418,6 +459,7 @@ Future<String> _update(
         selected: selected,
       );
     }
+    if (status == 'ok') plan.refreshPriorities(now);
     final encoded = jsonEncode(plan.state);
     if (encoded != row.data) {
       row.data = encoded;

@@ -377,6 +377,13 @@ class EndpointRecovery extends _isc.EndpointRef {
   @override
   String get name => 'recovery';
 
+  /// Each organizer owns a workspace. Claimed seats grant event-only membership.
+  _ida.Future<String> overview() => caller.callServerEndpoint<String>(
+    'recovery',
+    'overview',
+    {},
+  );
+
   _ida.Future<int> create(
     String name,
     List<String> names,

@@ -18,8 +18,10 @@ import 'package:serverpod_auth_core_server/serverpod_auth_core_server.dart'
 import 'package:serverpod_auth_idp_server/serverpod_auth_idp_server.dart'
     as _iais;
 import 'greetings/greeting.dart' as _izw8z7ou;
+import 'incident_cooldown.dart' as _ijmmo8ht;
 import 'recovery_event.dart' as _ixitg5vo;
 export 'greetings/greeting.dart';
+export 'incident_cooldown.dart';
 export 'recovery_event.dart';
 
 class Protocol extends _is.DatabaseSerializationManager
@@ -36,8 +38,10 @@ class Protocol extends _is.DatabaseSerializationManager
         this,
         types: const [
           _is.getType<_izw8z7ou.Greeting>,
+          _is.getType<_ijmmo8ht.IncidentCooldown>,
           _is.getType<_ixitg5vo.RecoveryEvent>,
           _is.getType<_izw8z7ou.Greeting?>,
+          _is.getType<_ijmmo8ht.IncidentCooldown?>,
           _is.getType<_ixitg5vo.RecoveryEvent?>,
           _is.getType<List<String>>,
         ],
@@ -48,6 +52,7 @@ class Protocol extends _is.DatabaseSerializationManager
         ],
         classNames: const [
           'Greeting',
+          'IncidentCooldown',
           'RecoveryEvent',
         ],
       );
@@ -139,11 +144,18 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _izw8z7ou.Greeting) {
       return _izw8z7ou.Greeting.fromJson(data) as T;
     }
+    if (t == _ijmmo8ht.IncidentCooldown) {
+      return _ijmmo8ht.IncidentCooldown.fromJson(data) as T;
+    }
     if (t == _ixitg5vo.RecoveryEvent) {
       return _ixitg5vo.RecoveryEvent.fromJson(data) as T;
     }
     if (t == _is.getType<_izw8z7ou.Greeting?>()) {
       return (data != null ? _izw8z7ou.Greeting.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_ijmmo8ht.IncidentCooldown?>()) {
+      return (data != null ? _ijmmo8ht.IncidentCooldown.fromJson(data) : null)
+          as T;
     }
     if (t == _is.getType<_ixitg5vo.RecoveryEvent?>()) {
       return (data != null ? _ixitg5vo.RecoveryEvent.fromJson(data) : null)
@@ -168,6 +180,7 @@ class Protocol extends _is.DatabaseSerializationManager
   static String? getClassNameForType(Type type) {
     return switch (type) {
       _izw8z7ou.Greeting => 'Greeting',
+      _ijmmo8ht.IncidentCooldown => 'IncidentCooldown',
       _ixitg5vo.RecoveryEvent => 'RecoveryEvent',
       _ => null,
     };
@@ -185,6 +198,8 @@ class Protocol extends _is.DatabaseSerializationManager
     switch (data) {
       case _izw8z7ou.Greeting():
         return 'Greeting';
+      case _ijmmo8ht.IncidentCooldown():
+        return 'IncidentCooldown';
       case _ixitg5vo.RecoveryEvent():
         return 'RecoveryEvent';
     }
@@ -215,6 +230,9 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'Greeting') {
       return deserialize<_izw8z7ou.Greeting>(data['data']);
+    }
+    if (dataClassName == 'IncidentCooldown') {
+      return deserialize<_ijmmo8ht.IncidentCooldown>(data['data']);
     }
     if (dataClassName == 'RecoveryEvent') {
       return deserialize<_ixitg5vo.RecoveryEvent>(data['data']);

@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:math';
+import 'generated/incident_cooldown.dart';
 
 part 'conflict_policy.dart';
 part 'operations.dart';
+part 'incidents.dart';
 part 'performance.dart';
 
 typedef Data = Map<String, dynamic>;
@@ -378,12 +380,13 @@ class Recovery {
             'communications',
             'performance',
             'incidents',
+            'lastIncident',
             'options',
             'partial',
           ].contains(e.key))
             e.key: e.value,
       },
-      ...operationsView(user, owner),
+      ...operationsView(user, owner, now),
       if (owner) ...{
         'clientEmail': state['clientEmail'],
         'communications': state['communications'],

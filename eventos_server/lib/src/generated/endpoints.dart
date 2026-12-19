@@ -387,6 +387,16 @@ class Endpoints extends _is.EndpointDispatch {
       name: 'recovery',
       endpoint: endpoints['recovery']!,
       methodConnectors: {
+        'overview': _is.MethodConnector(
+          name: 'overview',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['recovery'] as _i6i0fc1w.RecoveryEndpoint)
+                  .overview(session),
+        ),
         'create': _is.MethodConnector(
           name: 'create',
           params: {

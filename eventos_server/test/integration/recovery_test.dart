@@ -59,6 +59,57 @@ void main() {
       }
     });
     test(
+      'concurrent incident submissions serialize, retry and isolate memberships',
+      () async {
+        final first = id;
+        String bodyFor(String request) => jsonEncode({
+          'revision': 0,
+          'delay': 1,
+          'note': 'Outage $request',
+          'resource': 'Hall',
+          'subject': 'Lighting',
+          'request': request,
+        });
+        Future<String> submit(String key) async {
+          try {
+            final result = await act(a, 'blockTask', 0, 0, bodyFor(key));
+            expect(result, startsWith('{'));
+            return key;
+          } on IncidentCooldown catch (error) {
+            expect(error.remainingSeconds, inInclusiveRange(1, 120));
+            return 'limited';
+          }
+        }
+
+        final results = await Future.wait([submit('one'), submit('two')]);
+        expect(results.where((x) => x == 'limited'), hasLength(1));
+        final winner = results.firstWhere((x) => x != 'limited');
+        expect(await submit(winner), winner);
+        expect((await read())['incidents'].single['total'], 1);
+        expect(await act(a, 'emergency', 0, 1, 'urgent'), 'denied');
+        expect(await act(b, 'incidentPolicy', 0, 0, '{}'), 'denied');
+        expect(
+          await act(owner, 'emergency', 0, 1, 'safety review'),
+          startsWith('{'),
+        );
+        final next = DateTime.now().toUtc().add(const Duration(days: 1));
+        final other = await api.create(c, 'Private event', ['X', 'Y'], next);
+        final second = await api.create(owner, 'Second', ['A', 'B'], next);
+        List<int> ids(String response) =>
+            (jsonDecode(response) as List).map((e) => e['id'] as int).toList();
+        expect(ids(await api.overview(owner)), containsAll([first, second]));
+        expect(ids(await api.overview(owner)), isNot(contains(other)));
+        expect(ids(await api.overview(a)), isNot(contains(second)));
+        expect(await api.update(owner, other, 'read', 0, 0, ''), 'denied');
+        id = second;
+        await act(a, 'join', 0, 0, (await read())['people'][0]['invite']);
+        expect(await submit(winner), winner);
+        expect((await read())['incidents'].single['emergency'], isNull);
+        expect(ids(await api.overview(a)), containsAll([first, second]));
+        expect((await api.overview(a)), isNot(contains('Outage')));
+      },
+    );
+    test(
       'staff incident through authorized recovery, execution and private report',
       () async {
         final tasks = (await read())['tasks'];

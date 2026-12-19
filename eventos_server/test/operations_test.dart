@@ -1,4 +1,5 @@
 import 'package:eventos_server/src/recovery.dart';
+import 'package:eventos_server/src/generated/incident_cooldown.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -11,6 +12,100 @@ void main() {
   });
   String config(int i, Data changes) =>
       r.configure(i, {...taskOf(r.people[i]), ...changes}, 'owner', 1);
+  test('correlation requires matching subject, place, activity and time', () {
+    final input = <String, dynamic>{
+      'revision': 0,
+      'resource': 'East hall',
+      'subject': 'Audio loss',
+      'note': 'Private technical detail',
+      'delay': 2,
+      'severity': 3,
+    };
+    expect(r.execute(0, 'blockTask', input, 'staff0', 0), 'ok');
+    final issue = r.incidents.single;
+    final score = r.priority(issue, 0)['score'];
+    expect(issue['severity'], isNull);
+    final observation = {
+      ...input,
+      'kind': 'Blocker',
+      'revision': 1,
+      'incident': 1,
+      'note': 'Second detail',
+      'resource': ' east   HALL ',
+    };
+    for (final mismatch in [
+      {'subject': 'different'},
+      {'resource': 'West'},
+    ]) {
+      expect(
+        r.execute(0, 'observe', {...observation, ...mismatch}, 'staff1', 2),
+        'invalid',
+      );
+    }
+    expect(r.execute(0, 'observe', observation, 'staff1', 3), 'ok');
+    expect(r.priority(issue, 3)['score'], greaterThan(score));
+    expect(
+      r.view('staff1', false, 3).toString(),
+      isNot(contains('Private technical detail')),
+    );
+    final more = {...observation, 'note': 'Additional detail'};
+    expect(
+      () => r.execute(0, 'observe', more, 'staff1', 4),
+      throwsA(
+        isA<IncidentCooldown>().having(
+          (e) => e.remainingSeconds,
+          'remaining',
+          120,
+        ),
+      ),
+    );
+    expect(r.execute(0, 'observe', more, 'staff1', 120003), 'ok');
+    final rank = r.priority(issue, 120003);
+    expect(rank['total'], 3);
+    expect(rank['unique'], 2);
+    expect(rank['score'], r.priority(issue, 3)['score']);
+    expect(r.execute(0, 'observe', observation, 'staff2', 600001), 'invalid');
+    expect(r.execute(1, 'startTask', {'revision': 0}, 'staff1', 120004), 'ok');
+    expect(r.execute(1, 'finishTask', {'revision': 1}, 'staff1', 120005), 'ok');
+    expect(r.incidents, hasLength(1));
+  });
+  test('priority is bounded, policy verified, protected tasks first', () {
+    config(1, {'fixed': true});
+    config(2, {
+      'requires': [0],
+    });
+    for (final i in [0, 1]) {
+      expect(
+        r.execute(
+          i,
+          'blockTask',
+          {'revision': i, 'note': 'Outage', 'delay': 1},
+          'staff$i',
+          0,
+        ),
+        'ok',
+      );
+    }
+    expect(
+      r.setIncidentPolicy({...defaultPolicy, 'threshold': 10}, 'owner', 1),
+      'ok',
+    );
+    expect(r.triage(1, 'verifySeverity', '3', 'owner', 2), 'ok');
+    final q = r.queue('owner', true, 11000000);
+    expect(q.first['index'], 1);
+    expect(q.last['impact'], [2]);
+    expect(q.last['score'], inInclusiveRange(0, 100));
+    expect(
+      (q.last['factors'] as Map).values,
+      everyElement(inInclusiveRange(0, 1)),
+    );
+    expect(
+      r.events.where((e) => e['kind'] == 'incident_escalated'),
+      hasLength(2),
+    );
+    expect(r.triage(1, 'emergency', 'Safety', 'owner', 3), 'ok');
+    expect(r.queue('owner', true, 4).first['index'], 0);
+  });
   test(
     'new bookings require a fresh count and staff recommendations respect availability',
     () {

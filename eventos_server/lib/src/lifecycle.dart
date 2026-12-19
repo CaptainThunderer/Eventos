@@ -36,6 +36,10 @@ Data? operationEvent(Recovery plan, int id, Data event) {
   final snap = plan.state['performance'];
   if (![
     'task_completed',
+    'related_report',
+    'priority_increased',
+    'staff_reassigned',
+    'incident_escalated',
     'incident_reported',
     'report_generated',
     'proposed',
@@ -64,6 +68,16 @@ Data? operationEvent(Recovery plan, int id, Data event) {
           if (!plan.prerequisites(j)) j,
       ],
     },
+    if (kind == 'staff_reassigned')
+      'staff': taskOf(plan.people[index])['staff'],
+    if ([
+      'related_report',
+      'priority_increased',
+      'incident_escalated',
+    ].contains(kind))
+      'score': plan.incidents.lastWhere(
+        (i) => i['index'] == index && i['outcome'] == 'review',
+      )['score'],
     if (kind == 'incident_reported') 'impact': plan.incidents.last['impact'],
     if (kind == 'proposed' || kind == 'replanning_infeasible')
       'feasibility': kind == 'proposed'
@@ -98,6 +112,10 @@ Data? operationEvent(Recovery plan, int id, Data event) {
 String expectedAction(Data event) => switch (event['kind']) {
   'task_completed' =>
     (event['ready'] as List).isEmpty ? 'wait' : 'release_ready',
+  'related_report' => 'append_evidence',
+  'priority_increased' => 'refresh_queue',
+  'staff_reassigned' => 'notify_assignee',
+  'incident_escalated' => 'alert_organizer',
   'incident_reported' => 'request_review',
   'report_generated' =>
     event['metrics']['unresolved'] == 0 && event['metrics']['openIssues'] == 0
