@@ -15,6 +15,8 @@ class _Client extends Fake implements Client {
 class _Api extends Fake implements EndpointRecovery {
   @override
   Future<String> overview() async => '[]';
+  @override
+  Future<List<String>> organizations() async => [];
   bool owner = false;
   bool operations = false;
   final calls = <(int, String, int, int)>[];

@@ -10,6 +10,7 @@ const examples = {
 
 extension _Workspace on _DeskState {
   Set<String> get organizations => {
+    ...ownedOrganizations,
     for (final e in events ?? <Data>[])
       if (e['owner']) e['organization'],
   };
@@ -19,7 +20,9 @@ extension _Workspace on _DeskState {
     try {
       final rows = (jsonDecode(await client.recovery.overview()) as List)
           .cast<Data>();
+      final owned = await client.recovery.organizations();
       change(() {
+        ownedOrganizations = owned;
         events = rows;
         if (!organizations.contains(group)) group = 'All organizations';
       });
@@ -102,6 +105,42 @@ extension _Workspace on _DeskState {
           const Text('Could not load your events.'),
           button('Retry', loadEvents),
         ]),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: loading
+              ? null
+              : () async {
+                  final name = await prompt(
+                    'Create organization',
+                    'Organization names are private to your account. You can host multiple events under one name.',
+                    'Organization name',
+                    'Create',
+                    limit: 80,
+                  );
+                  if (!mounted || name == null || name.isEmpty) return;
+                  try {
+                    final created = await client.recovery.createOrganization(
+                      name,
+                    );
+                    change(() {
+                      ownedOrganizations = [...ownedOrganizations, created];
+                      group = created;
+                      filter = 'All';
+                      organization.text = created;
+                    });
+                  } catch (_) {
+                    if (mounted) {
+                      message(
+                        'Could not create the organization. Check the name and try again.',
+                      );
+                    }
+                  }
+                },
+          icon: const Icon(Icons.add),
+          label: const Text('Create organization'),
+        ),
+      ),
       if (organizations.isNotEmpty)
         DropdownButton<String>(
           value: group,
@@ -113,7 +152,10 @@ extension _Workspace on _DeskState {
                 child: Text(org, overflow: TextOverflow.ellipsis),
               ),
           ],
-          onChanged: (v) => change(() => group = v!),
+          onChanged: (v) => change(() {
+            group = v!;
+            organization.text = group == 'All organizations' ? '' : group;
+          }),
         ),
       Wrap(
         spacing: 8,

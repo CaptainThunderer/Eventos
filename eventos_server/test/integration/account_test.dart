@@ -5,12 +5,24 @@ import 'test_tools/serverpod_test_tools.dart';
 
 void main() {
   withServerpod('Accounts', (sessions, endpoints) {
+    String? delivered;
     setUpAll(() async {
       final session = sessions.build();
       session.serverpod.initializeAuthServices(
         tokenManagerBuilders: [JwtConfigFromPasswords()],
         identityProviderBuilders: [
-          ServerpodCloudEmailIdpConfig(appDisplayName: 'EVENTOS'),
+          EmailIdpConfigFromPasswords(
+            sendOtpLoginVerificationCode:
+                (
+                  session, {
+                  required email,
+                  required otpLoginRequestId,
+                  required verificationCode,
+                  required transaction,
+                }) {
+                  delivered = verificationCode;
+                },
+          ),
         ],
       );
       await session.close();
@@ -30,6 +42,42 @@ void main() {
       confirmation,
       null,
       '',
+    );
+    test(
+      'linking requires a valid one-time proof and preserves the original user',
+      () async {
+        final session = sessions.build();
+        const email = 'existing@example.org';
+        final services = AuthServices.instance;
+        final user = await services.authUsers.create(session);
+        await services.emailIdp.admin.createEmailAuthentication(
+          session,
+          authUserId: user.id,
+          email: email,
+          password: null,
+        );
+        await session.close();
+        final request = await api.startLink(sessions, email);
+        expect(request, isNotNull);
+        expect(delivered, isNotNull);
+        Future<bool> link(String code) => api.register(
+          sessions,
+          'Existing User',
+          'legacy',
+          email,
+          pass,
+          pass,
+          request,
+          code,
+        );
+        expect(await link('wrong'), false);
+        expect(await link(delivered!), true);
+        expect(await link(delivered!), false);
+        expect(
+          (await api.login(sessions, 'legacy', pass))?.authUserId,
+          user.id,
+        );
+      },
     );
     test(
       'atomic normalized registration, password authentication and scoped access',

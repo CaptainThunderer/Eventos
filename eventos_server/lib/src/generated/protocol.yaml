@@ -8,6 +8,8 @@ jwtRefresh:
 greeting:
   - hello:
 recovery:
+  - organizations:
+  - createOrganization:
   - overview:
   - create:
   - host:

@@ -44,6 +44,7 @@ class _DeskState extends State<Desk> {
     for (final role in examples.keys) role: TextEditingController(),
   };
   List<Data>? events;
+  List<String> ownedOrganizations = const [];
   String home = 'Events', filter = 'All', group = 'All organizations';
   bool loading = false;
   void change(VoidCallback action) {

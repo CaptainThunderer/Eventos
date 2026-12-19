@@ -21,11 +21,13 @@ import 'attempt.dart' as _iyzrlzh2;
 import 'greetings/greeting.dart' as _izw8z7ou;
 import 'handle.dart' as _itvsp2n7;
 import 'incident_cooldown.dart' as _ijmmo8ht;
+import 'organization.dart' as _irjtvpke;
 import 'recovery_event.dart' as _ixitg5vo;
 export 'attempt.dart';
 export 'greetings/greeting.dart';
 export 'handle.dart';
 export 'incident_cooldown.dart';
+export 'organization.dart';
 export 'recovery_event.dart';
 
 class Protocol extends _is.DatabaseSerializationManager
@@ -45,11 +47,13 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_izw8z7ou.Greeting>,
           _is.getType<_itvsp2n7.Handle>,
           _is.getType<_ijmmo8ht.IncidentCooldown>,
+          _is.getType<_irjtvpke.Organization>,
           _is.getType<_ixitg5vo.RecoveryEvent>,
           _is.getType<_iyzrlzh2.Attempt?>,
           _is.getType<_izw8z7ou.Greeting?>,
           _is.getType<_itvsp2n7.Handle?>,
           _is.getType<_ijmmo8ht.IncidentCooldown?>,
+          _is.getType<_irjtvpke.Organization?>,
           _is.getType<_ixitg5vo.RecoveryEvent?>,
           _is.getType<List<String>>,
         ],
@@ -63,6 +67,7 @@ class Protocol extends _is.DatabaseSerializationManager
           'Greeting',
           'Handle',
           'IncidentCooldown',
+          'Organization',
           'RecoveryEvent',
         ],
       );
@@ -201,6 +206,60 @@ class Protocol extends _is.DatabaseSerializationManager
       managed: true,
     ),
     _isp.TableDefinition(
+      name: 'event_organization',
+      dartName: 'Organization',
+      schema: 'public',
+      module: 'eventos',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int?',
+          columnDefault: 'serial',
+        ),
+        _isp.ColumnDefinition(
+          name: 'owner',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'name',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'canonical',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+      ],
+      foreignKeys: [],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'event_organization_identity',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'owner',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'canonical',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
       name: 'recovery_event',
       dartName: 'RecoveryEvent',
       schema: 'public',
@@ -307,6 +366,9 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _ijmmo8ht.IncidentCooldown) {
       return _ijmmo8ht.IncidentCooldown.fromJson(data) as T;
     }
+    if (t == _irjtvpke.Organization) {
+      return _irjtvpke.Organization.fromJson(data) as T;
+    }
     if (t == _ixitg5vo.RecoveryEvent) {
       return _ixitg5vo.RecoveryEvent.fromJson(data) as T;
     }
@@ -322,6 +384,9 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _is.getType<_ijmmo8ht.IncidentCooldown?>()) {
       return (data != null ? _ijmmo8ht.IncidentCooldown.fromJson(data) : null)
           as T;
+    }
+    if (t == _is.getType<_irjtvpke.Organization?>()) {
+      return (data != null ? _irjtvpke.Organization.fromJson(data) : null) as T;
     }
     if (t == _is.getType<_ixitg5vo.RecoveryEvent?>()) {
       return (data != null ? _ixitg5vo.RecoveryEvent.fromJson(data) : null)
@@ -349,6 +414,7 @@ class Protocol extends _is.DatabaseSerializationManager
       _izw8z7ou.Greeting => 'Greeting',
       _itvsp2n7.Handle => 'Handle',
       _ijmmo8ht.IncidentCooldown => 'IncidentCooldown',
+      _irjtvpke.Organization => 'Organization',
       _ixitg5vo.RecoveryEvent => 'RecoveryEvent',
       _ => null,
     };
@@ -372,6 +438,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'Handle';
       case _ijmmo8ht.IncidentCooldown():
         return 'IncidentCooldown';
+      case _irjtvpke.Organization():
+        return 'Organization';
       case _ixitg5vo.RecoveryEvent():
         return 'RecoveryEvent';
     }
@@ -411,6 +479,9 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'IncidentCooldown') {
       return deserialize<_ijmmo8ht.IncidentCooldown>(data['data']);
+    }
+    if (dataClassName == 'Organization') {
+      return deserialize<_irjtvpke.Organization>(data['data']);
     }
     if (dataClassName == 'RecoveryEvent') {
       return deserialize<_ixitg5vo.RecoveryEvent>(data['data']);
@@ -466,6 +537,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return _iyzrlzh2.Attempt.t;
       case _itvsp2n7.Handle:
         return _itvsp2n7.Handle.t;
+      case _irjtvpke.Organization:
+        return _irjtvpke.Organization.t;
       case _ixitg5vo.RecoveryEvent:
         return _ixitg5vo.RecoveryEvent.t;
     }

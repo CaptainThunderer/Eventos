@@ -28,6 +28,31 @@ void main() {
       String detail = '',
     ]) => api.update(who, id, action, 0, seat, detail);
     Future<dynamic> read() async => jsonDecode(await act(owner, 'read'));
+    test(
+      'owners cannot list another workspace even with matching names',
+      () async {
+        expect(
+          await api.createOrganization(owner, '  College    Sports '),
+          'College Sports',
+        );
+        expect(
+          await api.createOrganization(owner, 'college sports'),
+          'College Sports',
+        );
+        expect(
+          (await api.organizations(
+            owner,
+          )).where((name) => name == 'College Sports'),
+          hasLength(1),
+        );
+        expect(await api.organizations(staff), isEmpty);
+        expect(
+          await api.createOrganization(staff, 'college sports'),
+          'college sports',
+        );
+        expect(await api.organizations(staff), ['college sports']);
+      },
+    );
     setUp(() async {
       id = await host(owner);
     });

@@ -40,9 +40,55 @@ Future<String> _freshCode(Session session, Transaction tx) async {
   throw StateError('No available code');
 }
 
+/// The same display name in another owner's workspace is a distinct organization.
+Future<Organization> _organization(
+  Session session,
+  Transaction tx,
+  String input,
+) async {
+  final owner = session.authenticated!.userIdentifier;
+  final display = input.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (display.isEmpty ||
+      display.length > 80 ||
+      normalized(display) == 'all organizations') {
+    throw ArgumentError('Choose another organization name');
+  }
+  final key = normalized(display);
+  await session.db.unsafeQuery(
+    """
+    INSERT INTO event_organization (owner,name,canonical)
+    VALUES (@actor,@display,@key) ON CONFLICT (owner,canonical) DO NOTHING
+  """,
+    parameters: QueryParameters.named({
+      'actor': owner,
+      'display': display,
+      'key': key,
+    }),
+    transaction: tx,
+  );
+  return (await Organization.db.findFirstRow(
+    session,
+    transaction: tx,
+    where: (o) => o.owner.equals(owner) & o.canonical.equals(key),
+  ))!;
+}
+
 class RecoveryEndpoint extends Endpoint {
   @override
   bool get requireLogin => true;
+
+  Future<List<String>> organizations(Session session) async {
+    final owner = session.authenticated!.userIdentifier;
+    final rows = await Organization.db.find(
+      session,
+      where: (o) => o.owner.equals(owner),
+      orderBy: (o) => o.canonical,
+    );
+    return rows.map((o) => o.name).toList();
+  }
+
+  Future<String> createOrganization(Session session, String name) => session.db
+      .transaction((tx) async => (await _organization(session, tx, name)).name);
 
   /// Each organizer owns a workspace. Claimed seats grant event-only membership.
   Future<String> overview(Session session) async {
@@ -141,12 +187,14 @@ class RecoveryEndpoint extends Endpoint {
       names.map((n) => n.trim()).toList(),
       start.millisecondsSinceEpoch,
     );
-    plan.state['organization'] = org;
     for (final (i, p) in plan.people.indexed) {
       p['role'] = assignments[i];
     }
     final owner = session.authenticated!.userIdentifier;
     return session.db.transaction((tx) async {
+      final workspace = await _organization(session, tx, org);
+      plan.state['organization'] = workspace.name;
+      plan.state['organizationId'] = workspace.id;
       final code = await _freshCode(session, tx);
       final row = await RecoveryEvent.db.insertRow(
         session,
@@ -267,7 +315,10 @@ Future<String> _update(
     return 'limited';
   }
   if (action == 'prioritize') {
-    final snapshot = await RecoveryEvent.db.findById(session, id);
+    final snapshot = await RecoveryEvent.db.findFirstRow(
+      session,
+      where: (r) => r.id.equals(id) & r.owner.equals(user!),
+    );
     if (snapshot == null || snapshot.owner != user) return 'denied';
     final old = Recovery(jsonDecode(snapshot.data));
     if (old.finished) return 'denied';
@@ -282,7 +333,10 @@ Future<String> _update(
     if (suggestion == null) return 'unavailable';
   }
   if (action == 'advise') {
-    final snapshot = await RecoveryEvent.db.findById(session, id);
+    final snapshot = await RecoveryEvent.db.findFirstRow(
+      session,
+      where: (r) => r.id.equals(id) & r.owner.equals(user!),
+    );
     if (snapshot == null || snapshot.owner != user) return 'denied';
     final old = Recovery(jsonDecode(snapshot.data));
     if (old.finished) return 'denied';
@@ -300,6 +354,40 @@ Future<String> _update(
     if (suggestion == null) return 'unavailable';
   }
   final result = await session.db.transaction((tx) async {
+    // Scope the database read before fetching any event payload. Recheck the
+    // exact seat, revision and permissions below under this same row lock.
+    if (user != null || callback) {
+      final capability = callback
+          ? 'token'
+          : action == 'join'
+          ? 'invite'
+          : 'user';
+      final proof = callback || action == 'join' ? detail : user!;
+      final allowed = await session.db.unsafeQuery(
+        """
+        SELECT id FROM recovery_event WHERE id=@id AND (
+          owner=@actor OR EXISTS (
+            SELECT 1 FROM jsonb_array_elements(CAST(data AS jsonb)->'people') seat
+            WHERE seat->>CAST(@field AS text)=@proof
+          )
+        ) FOR UPDATE
+      """,
+        transaction: tx,
+        parameters: QueryParameters.named({
+          'id': id,
+          'actor': user ?? '',
+          'field': capability,
+          'proof': proof,
+        }),
+      );
+      if (allowed.isEmpty) {
+        return callback
+            ? 'stale'
+            : action == 'join'
+            ? 'invalid'
+            : 'denied';
+      }
+    }
     final row = await RecoveryEvent.db.findById(
       session,
       id,
