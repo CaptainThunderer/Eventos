@@ -38,7 +38,10 @@ extension Performance on Recovery {
       'openIssues': incidents.where((r) => r['outcome'] != 'closed').length,
       'timeline': [
         for (final issue in incidents)
-          {...issue, 'activity': tasks[issue['index']]['title']},
+          {
+            ...issue,
+            'activity': issue['activity'] ?? tasks[issue['index']]['title'],
+          },
       ],
       'decisions': [
         for (final a in audit)

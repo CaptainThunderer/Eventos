@@ -26,3 +26,11 @@ assert.equal(route('email_approved',email,{statusCode:200,body:{id:'mock'}}),'pr
 assert.equal(route('email_approved',email,{statusCode:403}),'permanent_failure');
 assert.equal(route('email_approved',email,{statusCode:503}),null);
 console.log('Operations branch checks passed (offline, simulated provider).');
+module.exports=function operations(body){
+ const x=execute('Validate and route',{body});
+ const target=connections['Operational path'].main[x.route][0].node;
+ if(target==='Approved client email'){
+   return execute('Check provider receipt',{statusCode:503},x);
+ }
+ return execute(target,x);
+};

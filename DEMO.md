@@ -1,5 +1,7 @@
 # EVENTOS · Policy-controlled recovery
 
+For the full staff and organizer scenario, start with [the operations walkthrough](OPERATIONS.md). Invitations, availability confirmations, recovery decisions and the audit history are in **Timeline**.
+
 ## Prepare the event
 
 Use the standalone Serverpod runner and the Flutter client in the VS Code workspace. The API remains on port 8180. The demonstration works locally. For the n8n path, connect the [workflow](n8n/README.md) first. Open screens refresh about every three seconds.

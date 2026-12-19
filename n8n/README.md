@@ -1,5 +1,24 @@
 # EVENTOS policy-controlled recovery
 
+For staff execution, incident recovery, client email and reporting, import **eventos-operations.json** alongside the original policy workflow. See [the operations walkthrough](../OPERATIONS.md).
+
+## Operations webhook
+
+Configure Header Auth on the Operations webhook with the same X-Eventos-Key as the policy feed. Set EVENTOS_OPERATIONS_URL on Serverpod to the production URL ending in eventos-operations. The HTTP response must echo eventId, version and operationId and return the expected action. Events carry only the fields needed by their route. The server rechecks task readiness and version before recording a notice. The workflow cannot commit schedules.
+
+| Event | Decision |
+| --- | --- |
+| task_completed | Release newly eligible work to the staff view or wait for prerequisites |
+| incident_reported | Route downstream impact to organizer review |
+| proposed or replanning_infeasible | Request approval, partial review or manual intervention |
+| committed | Publish the revision outcome |
+| report_generated | Request follow-up for unresolved work or send a completed snapshot for final review |
+| email_approved | Submit approved text and classify provider acceptance, permanent refusal or transient failure |
+
+The email node uses Resend. Configure its separate HTTP Header Auth credential with an Authorization bearer value and replace the deliberately invalid sender with a verified sending address. Keep this configuration in n8n. Use a private endpoint and restrict access to the server. Manual runs can expose recipient addresses, so avoid saving execution payloads. An organizer must opt in a recipient and approve each revision. A provider receipt means accepted for processing. Inbox delivery is unknown. The two-attempt limit reuses the [provider idempotency key](https://resend.com/docs/dashboard/emails/idempotency-keys). A repeated explicit send for that revision is refused. A permanent failure records manual escalation. If a server stops between approval and receipt, reconcile a pending item against the provider before sending anything elsewhere.
+
+The local harness evaluates both exported decision paths via loopback, replacing external email with simulated responses. It never contacts Resend. It does not exercise the hosted n8n runtime.
+
 [Run the two decision paths in the demo](../DEMO.md). The app works without n8n. Serverpod owns permissions, constraint creation, version checks, optimization and commit.
 
 ## Connect the optional workflow

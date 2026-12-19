@@ -50,6 +50,55 @@ Data? objectInput(String raw) {
 }
 
 extension Operations on Recovery {
+  String appendActivity(String contact, int count, String actor, int now) {
+    final name = contact.trim();
+    if (count != people.length) return 'stale';
+    if (phase != 'scheduled' ||
+        count >= 5 ||
+        startAt(0) <= now ||
+        name.isEmpty ||
+        name.length > 40 ||
+        people.any((p) => p['name'] == name || taskOf(p)['started'] != null)) {
+      return 'invalid';
+    }
+    final person = <String, dynamic>{
+      'name': name,
+      'original': count,
+      'live': count,
+      'disrupted': false,
+      'invite': ticket(),
+      'role': 'Participant',
+      'status': 'scheduled',
+      'blocked': <int>[],
+      'sent': 0,
+      'task': defaultTask(count),
+    };
+    (state['people'] as List).add(person);
+    record('activity_added', now, person: person, detail: actor);
+    return 'ok';
+  }
+
+  /// Rank existing, claimed staff by projected load, mildly preferring continuity.
+  /// Assignment always requires an explicit organizer save.
+  int? recommendedStaff(int i, List<int> load) {
+    final p = people[i], t = taskOf(p);
+    int? best;
+    var cost = 1 << 30;
+    for (final (j, staff) in people.indexed) {
+      if (staff['user'] == null ||
+          (staff['blocked'] as List).contains(p['live'])) {
+        continue;
+      }
+      final projected =
+          load[j] + (j == t['staff'] ? 0 : (t['minutes'] as int) + 3);
+      if (projected < cost) {
+        best = j;
+        cost = projected;
+      }
+    }
+    return best;
+  }
+
   List<Data> get incidents => (state['incidents'] as List).cast<Data>();
   int startAt(int slot) => (state['start'] as int) + slot * slotMs;
   List<int> downstream(int root) {
@@ -159,6 +208,7 @@ extension Operations on Recovery {
       );
     }
     if (old['staff'] != staff) {
+      next['notice'] = 'Assigned to ${people[staff]["name"]} by the organizer.';
       record(
         'staff_reassigned',
         now,
@@ -209,6 +259,7 @@ extension Operations on Recovery {
       final until = min(horizon, (p['live'] as int) + delay);
       final impacted = downstream(i);
       final issue = <String, dynamic>{
+        'activity': t['title'],
         'id': incidents.length + 1,
         'index': i,
         'at': now,
@@ -355,6 +406,7 @@ extension Operations on Recovery {
             ...taskOf(p),
             'index': i,
             'assigned': assigned(i, user),
+            if (owner) 'recommended': recommendedStaff(i, load),
             'staffName': people[taskOf(p)['staff']]['name'],
             'planned': startAt(p['live']),
             'due': startAt(p['live']) + taskOf(p)['minutes'] * 60000,

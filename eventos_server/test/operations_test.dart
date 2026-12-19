@@ -12,6 +12,21 @@ void main() {
   String config(int i, Data changes) =>
       r.configure(i, {...taskOf(r.people[i]), ...changes}, 'owner', 1);
   test(
+    'new bookings require a fresh count and staff recommendations respect availability',
+    () {
+      expect(r.appendActivity('D', 3, 'owner', 0), 'ok');
+      expect(r.appendActivity('D', 3, 'owner', 1), 'stale');
+      expect(r.people.last['live'], 3);
+      expect(config(1, {'staff': 0}), 'ok');
+      expect(r.recommendedStaff(1, [30, 0, 15, 0]), 1);
+      r.people[1]['blocked'].add(1);
+      expect(r.recommendedStaff(1, [30, 0, 15, 0]), 0);
+      expect(config(2, {'minutes': 5}), 'ok');
+      expect(r.recommendedStaff(1, [30, 0, 5, 0]), 2);
+      expect(r.assigned(1, 'staff0'), true);
+    },
+  );
+  test(
     'dependencies prevent cycles, unauthorized edits and premature execution',
     () {
       expect(

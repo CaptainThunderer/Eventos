@@ -155,6 +155,7 @@ Future<String> _update(
         ? 'report'
         : action;
     var status = 'ok';
+    int? requestedStart;
     switch (command) {
       case 'read':
       case 'join':
@@ -217,6 +218,25 @@ Future<String> _update(
         if (!owner) return refuse('denied');
         if (version != plan.version) return refuse('stale');
         switch (command) {
+          case 'appendActivity':
+            status = plan.appendActivity(detail, value, user!, now);
+          case 'confirmCause':
+            if (value < 1 ||
+                value > plan.incidents.length ||
+                detail.trim().isEmpty ||
+                detail.length > 200) {
+              return refuse('invalid');
+            }
+            final incident = plan.incidents[value - 1];
+            if (incident['cause'] != null) return refuse('duplicate');
+            incident['cause'] = detail.trim();
+            incident['confirmedAt'] = now;
+            plan.record(
+              'cause_confirmed',
+              now,
+              person: people[incident['index']],
+              detail: user,
+            );
           case 'advise':
             if (value < 1 || value > plan.incidents.length) {
               return refuse('invalid');
@@ -263,6 +283,21 @@ Future<String> _update(
             status = plan.configure(value, input, user!, now);
           case 'resumeTask':
           case 'recoverTask':
+          case 'useCandidate':
+            if (command == 'useCandidate') {
+              if (value < 1 || value > plan.incidents.length) {
+                return refuse('invalid');
+              }
+              final issue = plan.incidents[value - 1];
+              if (issue['version'] != version ||
+                  issue['outcome'] != 'review' ||
+                  validateAdvice(issue['advice'], evidence(plan, issue, now)) ==
+                      null ||
+                  issue['advice']['candidate'] < 0) {
+                return refuse('stale');
+              }
+              requestedStart = issue['advice']['candidate'];
+            }
             status = plan.resolveIncident(value, command, detail, user!, now);
           case 'alternative':
             status = plan.propose(
@@ -340,7 +375,20 @@ Future<String> _update(
         );
       }
       plan.record('replanning_required', _now());
-      plan.plan(_now(), repair: directed ? constraint['index'] : null);
+      plan.includeDependents();
+      final at = _now();
+      final selected = requestedStart == null
+          ? null
+          : plan.alternative(constraint['index'], requestedStart, at);
+      if (requestedStart != null) {
+        if (selected == null) return refuse('stale');
+        plan.record('candidate_selected', at, detail: user);
+      }
+      plan.plan(
+        at,
+        repair: directed ? constraint['index'] : null,
+        selected: selected,
+      );
     }
     final encoded = jsonEncode(plan.state);
     if (encoded != row.data) {

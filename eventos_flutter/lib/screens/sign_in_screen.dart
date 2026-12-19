@@ -42,22 +42,48 @@ class _SignInScreenState extends State<SignInScreen> {
     return _isSignedIn
         ? widget.child
         : Center(
-            child: SignInWidget(
-              client: client,
-              onAuthenticated: () {
-                context.showSnackBar(
-                  message: 'User authenticated.',
-                  backgroundColor: colors.primaryContainer,
-                  foregroundColor: colors.onPrimaryContainer,
-                );
-              },
-              onError: (error) {
-                context.showSnackBar(
-                  message: 'Authentication failed: $error',
-                  backgroundColor: colors.errorContainer,
-                  foregroundColor: colors.onErrorContainer,
-                );
-              },
+            child: SingleChildScrollView(
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 440),
+                padding: const EdgeInsets.all(26),
+                margin: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(28),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Welcome back',
+                      style: TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text('Sign in to your event workspace.'),
+                    const SizedBox(height: 22),
+                    SignInWidget(
+                      client: client,
+                      onAuthenticated: () {
+                        context.showSnackBar(
+                          message: 'User authenticated.',
+                          backgroundColor: colors.primaryContainer,
+                          foregroundColor: colors.onPrimaryContainer,
+                        );
+                      },
+                      onError: (error) {
+                        context.showSnackBar(
+                          message: 'Authentication failed: $error',
+                          backgroundColor: colors.errorContainer,
+                          foregroundColor: colors.onErrorContainer,
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
             ),
           );
   }

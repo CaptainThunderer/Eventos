@@ -45,6 +45,8 @@ for(const [kind,action] of Object.entries({
 }
 console.log('All policy workflow outputs passed.');
 if(process.argv.includes('--integration')){
+ const operations=require('./check-operations.cjs');
+ const receipts=new Set();
  const received=new Set();
  const server=http.createServer(async(req,res)=>{
    assert.equal(req.headers['x-eventos-key'],'local-check');
@@ -53,6 +55,12 @@ if(process.argv.includes('--integration')){
    const body=JSON.parse(raw);
    received.add(body.kind);
    res.setHeader('content-type','application/json');
+   if(req.url==='/operations'){
+     const reply=operations(body);
+     receipts.add(reply.action);
+     res.end(JSON.stringify(reply));
+     return;
+   }
    if(body.kind==='authorized_constraint'&&body.index===2){
      res.writeHead(503);res.end();return;
    }
@@ -64,10 +72,14 @@ if(process.argv.includes('--integration')){
      {cwd:require('node:path').resolve(__dirname,'../eventos_server'),
       stdio:'inherit',env:{...process.env,
        EVENTOS_N8N_URL:'http://127.0.0.1:'+server.address().port,
+       EVENTOS_OPERATIONS_URL:'http://127.0.0.1:'+server.address().port+'/operations',
        EVENTOS_N8N_KEY:'local-check'}});
    child.on('exit',code=>{
       server.close();
       assert.equal(code,0);
+      for(const action of ['request_review','release_ready','follow_up','manual_intervention','seek_approval','publish_revision']){
+        assert.ok(receipts.has(action),action);
+      }
       for(const kind of ['review_required','organizer_approval','organizer_denial','authorized_constraint','duplicate_conflict','replanning_infeasible','replanning_required','notify','proposal_accepted','notification_failure','stale_response']){
         assert.ok(received.has(kind),kind);
       }

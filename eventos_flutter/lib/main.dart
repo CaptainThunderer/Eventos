@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:serverpod_auth_idp_flutter/serverpod_auth_idp_flutter.dart';
 import 'client.dart';
 import 'screens/sign_in_screen.dart';
+import 'softly.dart';
+part 'operations.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -13,16 +15,6 @@ void main() async {
   runApp(const MyApp());
 }
 
-const ink = Color(0xff132e30);
-const green = Color(0xff006950);
-const mint = Color(0xffbcf59f);
-const coral = Color(0xffad391e);
-const title = TextStyle(
-  fontSize: 26,
-  fontWeight: FontWeight.w800,
-  letterSpacing: -.8,
-);
-const gap = SizedBox(height: 14);
 typedef Data = Map<String, dynamic>;
 
 class MyApp extends StatelessWidget {
@@ -31,42 +23,23 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     title: 'EVENTOS',
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: green,
-        primary: green,
-        onSurface: ink,
-      ),
-      scaffoldBackgroundColor: const Color(0xfff2f5ee),
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(),
-        filled: true,
-        fillColor: Colors.white,
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(minimumSize: const Size(90, 48)),
-      ),
-    ),
+    theme: softly(),
     home: Scaffold(
-      appBar: AppBar(
-        backgroundColor: ink,
-        foregroundColor: mint,
-        title: const Row(
+      appBar: AppBar(title: const Brand(), centerTitle: true),
+      body: const SafeArea(
+        child: Stack(
           children: [
-            Icon(Icons.graphic_eq_rounded),
-            SizedBox(width: 10),
-            Text(
-              'EVENTOS',
-              style: TextStyle(
-                letterSpacing: 3,
-                fontSize: 17,
-                fontWeight: FontWeight.w900,
+            Positioned.fill(
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(painter: PaperGrain()),
+                ),
               ),
             ),
+            Positioned.fill(child: SignInScreen(child: Desk())),
           ],
         ),
       ),
-      body: const SafeArea(child: SignInScreen(child: Desk())),
     ),
   );
 }
@@ -86,6 +59,8 @@ class _DeskState extends State<Desk> {
       .add(const Duration(days: 1))
       .copyWith(hour: 10, minute: 0, second: 0, millisecond: 0, microsecond: 0);
   Data? data;
+  int section = 0;
+  void switchSection(int j) => setState(() => section = j);
   int? id;
   int count = 2, minutes = 5;
   bool busy = false, offline = false;
@@ -152,7 +127,11 @@ class _DeskState extends State<Desk> {
       if (!mounted || request != generation) return;
       if (!result.startsWith('{')) {
         message(
-          result == 'duplicate'
+          result == 'unavailable'
+              ? 'Service unavailable. You can continue manually.'
+              : result == 'infeasible'
+              ? 'No feasible recovery at that time. Check protected windows and dependencies.'
+              : result == 'duplicate'
               ? 'This conflict is already recorded.'
               : result == 'denied'
               ? 'You do not have permission for that action.'
@@ -166,7 +145,21 @@ class _DeskState extends State<Desk> {
       }
       setState(() {
         id = target ?? id;
+        final entering = data == null;
         data = jsonDecode(result);
+        if (entering) {
+          section = data!['phase'] == 'open' || data!['tasks'] == null ? 1 : 0;
+        }
+        if ([
+          'recoverTask',
+          'useCandidate',
+          'alternative',
+          'commit',
+          'disrupt',
+        ].contains(action)) {
+          section = 1;
+        }
+        if (['delayTask', 'blockTask'].contains(action)) section = 2;
         count = count.clamp(1, (data!['people'] as List).length);
         offline = false;
         if (action == 'override') reason.clear();
@@ -192,25 +185,34 @@ class _DeskState extends State<Desk> {
     return '${d.day}/${d.month}  ${d.hour.toString().padLeft(2, "0")}:${d.minute.toString().padLeft(2, "0")}';
   }
 
-  Widget panel(List<Widget> children, {bool dark = false}) => Container(
-    margin: const EdgeInsets.only(bottom: 14),
-    padding: const EdgeInsets.all(20),
-    decoration: BoxDecoration(
-      color: dark ? ink : Colors.white,
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: DefaultTextStyle.merge(
-      style: TextStyle(
-        color: dark ? Colors.white : ink,
-        fontSize: 15,
-        height: 1.4,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      ),
-    ),
-  );
+  Widget panel(List<Widget> children, {bool dark = false, Color? tint}) =>
+      Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: tint ?? (dark ? sage : Colors.white),
+          boxShadow: const [
+            BoxShadow(
+              blurRadius: 22,
+              offset: Offset(0, 6),
+              color: Color(0x09292524),
+            ),
+          ],
+          borderRadius: BorderRadius.circular(28),
+        ),
+        child: DefaultTextStyle.merge(
+          style: TextStyle(
+            color: ink,
+            fontFamily: 'Outfit',
+            fontSize: 15,
+            height: 1.4,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          ),
+        ),
+      );
   Widget label(String s, {Color color = green}) => Text(
     s.toUpperCase(),
     style: TextStyle(
@@ -224,10 +226,17 @@ class _DeskState extends State<Desk> {
       FilledButton(onPressed: busy ? null : tap, child: Text(s));
   List<Widget> setup() => [
     panel([
-      label('Operations desk', color: mint),
+      const Text(
+        'Behind the scenes',
+        style: TextStyle(
+          fontFamily: 'Reenie Beanie',
+          fontSize: 32,
+          color: green,
+        ),
+      ),
       gap,
-      const Text('Run your event', style: title),
-      const Text('One room · 15-minute slots · 2–5 people'),
+      const Text('Your event workspace', style: title),
+      const Text('Set the timeline, assign tasks and respond to changes.'),
     ], dark: true),
     panel([
       label('Join or reopen'),
@@ -255,6 +264,10 @@ class _DeskState extends State<Desk> {
     ]),
     panel([
       label('Create event'),
+      gap,
+      const Text(
+        'One room · 2–5 activities · 15-minute bookings. Enter one contact per activity. Assign staff after setup.',
+      ),
       gap,
       TextField(
         controller: name,
@@ -503,7 +516,7 @@ class _DeskState extends State<Desk> {
     return [
       panel([
         label(
-          'Event #$id   /   ${owner ? "Organizer" : "Participant"}',
+          'Event #$id   /   ${owner ? "Organizer" : "Staff"}',
           color: mint,
         ),
         gap,
@@ -530,6 +543,15 @@ class _DeskState extends State<Desk> {
         panel([
           label('Manual recovery required', color: coral),
           Text(d['problem']),
+          if (d['partial'] != null) ...[
+            gap,
+            label('Partial option · preview only'),
+            for (final (i, s) in (d['partial'] as List).indexed)
+              Text(
+                '${d["tasks"][i]["title"]} · ${s < 0 ? "Unresolved" : slot(s)}',
+              ),
+          ],
+          const Text('Review protection or validate another start in Tasks.'),
         ]),
       for (final r in reports.reversed) requestPanel(d, r, slot),
       if (owner)
@@ -582,6 +604,10 @@ class _DeskState extends State<Desk> {
               if (p['mine']) label('You'),
             ],
           ),
+          if (d['tasks'] != null)
+            Text(
+              '${d["tasks"][i]["title"]}${d["tasks"][i]["fixed"] ? " · Protected" : ""}',
+            ),
           if (owner)
             DropdownButton<String>(
               isExpanded: true,
@@ -787,9 +813,11 @@ class _DeskState extends State<Desk> {
   Widget build(BuildContext context) => Align(
     alignment: Alignment.topCenter,
     child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 620),
+      constraints: BoxConstraints(
+        maxWidth: data?['owner'] == true && section == 0 ? 1080 : 660,
+      ),
       child: ListView(
-        key: ValueKey(id),
+        key: ValueKey((id, section)),
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 32),
         children: [
           Row(
@@ -821,7 +849,7 @@ class _DeskState extends State<Desk> {
               'Connection lost · retrying',
               style: TextStyle(color: coral),
             ),
-          if (data == null) ...setup() else ...event(data!),
+          if (data == null) ...setup() else ...dashboard(data!),
         ],
       ),
     ),

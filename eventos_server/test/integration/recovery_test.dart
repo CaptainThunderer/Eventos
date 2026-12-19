@@ -98,6 +98,52 @@ void main() {
         expect(await act(b, 'read'), isNot(contains('Private delay')));
         expect(await act(b, 'read'), isNot(contains('client@example.invalid')));
         expect(await act(b, 'email', 1, 0, 'client@example.invalid'), 'denied');
+        if (Platform.environment['EVENTOS_N8N_KEY'] == 'local-check') {
+          expect(report['tasks'][1]['notice'], contains('Ready'));
+          expect(report['performance']['review'], 'follow_up');
+          await act(owner, 'email', 1, 0, 'client@example.invalid');
+          expect((await read())['communications'].single['status'], 'failed');
+          expect(
+            await act(owner, 'email', 1, 0, 'client@example.invalid'),
+            'duplicate',
+          );
+        }
+      },
+    );
+    test(
+      'only organizer can use a stored validated candidate and it stays a draft',
+      () async {
+        await act(
+          a,
+          'blockTask',
+          0,
+          0,
+          jsonEncode({'revision': 0, 'delay': 1, 'note': 'Room occupied'}),
+        );
+        expect(await act(a, 'advise', 0, 1), 'denied');
+        expect(await act(owner, 'useCandidate', 0, 1, 'not present'), 'stale');
+        final session = sessions.build();
+        final row = (await RecoveryEvent.db.findById(session, id))!;
+        final saved = jsonDecode(row.data);
+        saved['incidents'][0]['advice'] = {
+          'activity': 0,
+          'from': 0,
+          'until': 1,
+          'resource': 'room',
+          'candidate': 4,
+          'explanation': 'Test fixture',
+          'recommendation': 'Add buffer',
+        };
+        row.data = jsonEncode(saved);
+        await RecoveryEvent.db.updateRow(session, row);
+        await session.close();
+        expect(await act(a, 'useCandidate', 0, 1, 'try'), 'denied');
+        await act(owner, 'useCandidate', 0, 1, 'Verified window');
+        final result = await read();
+        expect(result['phase'], 'draft');
+        expect(result['people'][0]['offer'], 4);
+        expect(result['official'], 0);
+        expect(await act(owner, 'useCandidate', 1, 1, 'replay'), 'stale');
       },
     );
     test(
