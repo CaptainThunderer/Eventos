@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:math';
 
 part 'conflict_policy.dart';
+part 'operations.dart';
+part 'performance.dart';
 
 typedef Data = Map<String, dynamic>;
 
@@ -16,6 +18,9 @@ List<int>? optimize(
   List<Data> people,
   int closed, {
   int? repair,
+  int? forceIndex,
+  int? forceSlot,
+  bool partial = false,
   int earliest = 0,
 }) {
   List<int>? best;
@@ -24,12 +29,14 @@ List<int>? optimize(
   void search(int i, int cost) {
     if (cost >= score) return;
     if (i == people.length) {
+      if (!ordered(people, chosen)) return;
       score = cost;
       best = List.of(chosen);
       return;
     }
     final p = people[i];
     if (!p['disrupted']) {
+      if (!legalSlot(people, i, p['live'], closed)) return;
       chosen.add(p['live']);
       search(i + 1, cost);
       chosen.removeLast();
@@ -40,12 +47,16 @@ List<int>? optimize(
       slot < people.length + closed + 2;
       slot++
     ) {
+      if (forceIndex == i && forceSlot != slot) continue;
+      if (!legalSlot(people, i, slot, closed)) continue;
       if (repair != null && i != repair && p['offer'] != slot) continue;
       if (chosen.contains(slot) ||
           people.any((q) => !q['disrupted'] && q['live'] == slot) ||
           (p['blocked'] as List).contains(slot)) {
         continue;
       }
+      final task = p['task'] as Data?;
+      final preferred = task?['preferred'] as int?;
       final delay = max(0, slot - (p['original'] as int));
       final penalty = p['status'] == 'accepted' && p['offer'] != slot
           ? 10000
@@ -54,10 +65,16 @@ List<int>? optimize(
       search(
         i + 1,
         cost +
-            delay * delay +
+            delay * delay * ((task?['priority'] ?? 1) as int) +
+            (preferred == null ? 0 : (preferred - slot).abs()) +
             penalty +
             (p["offer"] != null && p["offer"] != slot ? 1 : 0),
       );
+      chosen.removeLast();
+    }
+    if (partial) {
+      chosen.add(-1);
+      search(i + 1, cost + 100000);
       chosen.removeLast();
     }
   }
@@ -72,7 +89,10 @@ class Recovery {
     state['official'] ??= phase == 'committed' ? version : 0;
     state['expertPolicy'] ??= false;
     state['closed'] ??= 0;
-    for (final p in people) {
+    state['incidents'] ??= [];
+    state['communications'] ??= [];
+    for (final (i, p) in people.indexed) {
+      p['task'] ??= defaultTask(i);
       p['role'] ??= 'Participant';
     }
   }
@@ -135,8 +155,9 @@ class Recovery {
     closeReviews(now);
     state['closed'] = count;
     state['began'] = now;
+    record('shared_outage', now, detail: 'First $count slots');
     for (final p in people.take(count)) {
-      p['disrupted'] = true;
+      if (taskOf(p)['status'] != 'completed') p['disrupted'] = true;
     }
     plan(now);
   }
@@ -154,8 +175,16 @@ class Recovery {
     record('human_intervention_required', now);
   }
 
-  void plan(int now, {int? repair}) {
+  void plan(int now, {int? repair, List<int>? selected}) {
     release();
+    includeDependents();
+    state.remove('partial');
+    state.remove('problem');
+    state['planningAt'] = now;
+    if (affected.isEmpty) {
+      escalate(now);
+      return;
+    }
     if (version >= 3) {
       state['problem'] =
           'Three proposals exhausted. Coordinate a replacement session.';
@@ -165,13 +194,26 @@ class Recovery {
     }
     final earliest = ((now - (state['start'] as int)) / 900000).floor() + 1;
     final slots =
+        selected ??
         optimize(people, state['closed'], repair: repair, earliest: earliest) ??
         (repair == null
             ? null
             : optimize(people, state['closed'], earliest: earliest));
     if (slots == null) {
+      final partial = optimize(
+        people,
+        state['closed'],
+        earliest: earliest,
+        partial: true,
+      );
+      if (partial != null) state['partial'] = partial;
+      final conflicts = [
+        for (final (i, p) in people.indexed)
+          if (p['disrupted'] && (partial == null || partial[i] < 0))
+            '${taskOf(p)["title"]} (${taskOf(p)["fixed"] ? "fixed time" : "window, prerequisites or unavailable slots"})',
+      ];
       state['problem'] =
-          'No distinct future slots fit the approved availability windows, fixed bookings and room opening within the $horizon-slot schedule. Coordinate a replacement session.';
+          'No distinct future slots fit the room opening and authorized constraints. Unresolved · ${conflicts.join(", ")}';
       record('replanning_infeasible', now);
       escalate(now);
       return;
@@ -200,6 +242,14 @@ class Recovery {
       (total, p) =>
           total + 15 * max(0, (p['offer'] as int) - (p['original'] as int)),
     );
+    state['options'] = [
+      for (final (i, p) in people.indexed)
+        [
+          if (p['disrupted'] && version < 3)
+            for (var slot = 0; slot < horizon; slot++)
+              if (slot != p['offer'] && alternative(i, slot, now) != null) slot,
+        ],
+    ];
     record('proposed', now);
   }
 
@@ -277,11 +327,16 @@ class Recovery {
       throw StateError('Not ready');
     }
     // Revalidate even when reacquiring expired holds for an override.
+    if (!ordered(people, [
+      for (final p in people) p['disrupted'] ? p['offer'] : p['live'],
+    ])) {
+      throw StateError('Prerequisite order');
+    }
     final used = <int>{};
     final closing = state['closed'] as int;
     for (final p in people) {
       final slot = p['disrupted'] ? p['offer'] : p['live'];
-      if (slot < closing ||
+      if (!legalSlot(people, people.indexOf(p), slot, closing) ||
           p['disrupted'] && state['start'] + slot * 900000 <= now ||
           !used.add(slot) ||
           (p['blocked'] as List).contains(slot)) {
@@ -289,6 +344,19 @@ class Recovery {
       }
     }
     for (final p in affected.toList()) {
+      final t = taskOf(p);
+      if (p['live'] != p['offer']) {
+        record(
+          'assignment_changed',
+          now,
+          person: p,
+          detail: '${p["live"]} → ${p["offer"]}',
+        );
+      }
+      if (t['status'] == 'requires review') {
+        t['status'] = prerequisites(people.indexOf(p)) ? 'ready' : 'pending';
+      }
+      t['revision']++;
       p['live'] = p['offer'];
       p['disrupted'] = false;
     }
@@ -303,7 +371,25 @@ class Recovery {
     final visible = owner || phase != 'draft';
     final reviewer = owner || coordinator(user);
     return {
-      ...state,
+      ...{
+        for (final e in state.entries)
+          if (![
+            'clientEmail',
+            'communications',
+            'performance',
+            'incidents',
+            'options',
+            'partial',
+          ].contains(e.key))
+            e.key: e.value,
+      },
+      ...operationsView(user, owner),
+      if (owner) ...{
+        'clientEmail': state['clientEmail'],
+        'communications': state['communications'],
+        'performance': state['performance'],
+        'partial': state['partial'],
+      },
       if (!owner) 'audit': [],
       'owner': owner,
       'coordinator': coordinator(user),

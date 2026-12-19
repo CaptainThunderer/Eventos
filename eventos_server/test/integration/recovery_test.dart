@@ -59,6 +59,48 @@ void main() {
       }
     });
     test(
+      'staff incident through authorized recovery, execution and private report',
+      () async {
+        final tasks = (await read())['tasks'];
+        final settings = jsonEncode({
+          ...tasks[1],
+          'requires': [0],
+          'title': 'Reception',
+        });
+        expect(await act(b, 'configureTask', 0, 1, settings), 'denied');
+        await act(owner, 'configureTask', 0, 1, settings);
+        final issue = jsonEncode({
+          'revision': 0,
+          'note': 'Private delay',
+          'delay': 1,
+        });
+        expect(await act(b, 'blockTask', 0, 0, issue), 'denied');
+        await act(a, 'delayTask', 0, 0, issue);
+        expect((await read())['phase'], 'scheduled');
+        expect(await act(a, 'recoverTask', 0, 1, 'proceed'), 'denied');
+        await act(owner, 'recoverTask', 0, 1, 'Confirmed downtime');
+        expect((await read())['phase'], 'draft');
+        await act(owner, 'approve', 1, 5);
+        await act(a, 'accept', 1, 0);
+        await act(b, 'accept', 1, 1);
+        await act(owner, 'commit', 1);
+        expect((await read())['phase'], 'committed');
+        for (final action in ['startTask', 'finishTask']) {
+          final t = (await read())['tasks'][0];
+          await act(a, action, 1, 0, jsonEncode({'revision': t['revision']}));
+        }
+        await act(owner, 'performance', 1);
+        await act(owner, 'clientPreference', 1, 0, 'client@example.invalid');
+        final report = await read();
+        expect(report['tasks'][1]['status'], 'ready');
+        expect(report['performance']['completed'], 1);
+        expect(report['performance']['openIssues'], 0);
+        expect(await act(b, 'read'), isNot(contains('Private delay')));
+        expect(await act(b, 'read'), isNot(contains('client@example.invalid')));
+        expect(await act(b, 'email', 1, 0, 'client@example.invalid'), 'denied');
+      },
+    );
+    test(
       '1 acknowledgment alone never changes revision or official times',
       () async {
         await act(a, 'ackOfficial', 0, 0, '0');

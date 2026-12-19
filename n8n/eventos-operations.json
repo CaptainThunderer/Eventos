@@ -1,0 +1,355 @@
+{
+  "name": "EVENTOS | Operations and approved email",
+  "nodes": [
+    {
+      "id": "op-0",
+      "name": "Operations",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "eventos-operations",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson",
+        "options": {}
+      }
+    },
+    {
+      "id": "op-1",
+      "name": "Validate and route",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const b=$input.first().json.body;\nconst valid=Number.isSafeInteger(b.eventId)&&b.eventId>0&&Number.isInteger(b.version)&&b.version>=0&&Number.isSafeInteger(b.at)&&b.operationId===[b.eventId,b.version,b.kind,b.at,b.index===null?'null':b.index].join('-');\nconst indices=a=>Array.isArray(a)&&a.every(i=>Number.isInteger(i)&&i>=0&&i<5);\nlet route=0;\nif(valid)switch(b.kind){\n case 'task_completed': if(indices(b.ready)&&indices(b.waiting)&&!b.ready.some(i=>b.waiting.includes(i)))route=b.ready.length?1:2;break;\n case 'incident_reported':if(indices(b.impact))route=3;break;\n case 'proposed':if(b.feasibility==='complete')route=4;break;\n case 'replanning_infeasible':route=b.feasibility==='partial'?5:6;break;\n case 'committed':route=7;break;\n case 'report_generated':if(b.metrics&&Number.isInteger(b.metrics.completed)&&b.metrics.completed+b.metrics.unresolved===b.metrics.activities)route=b.metrics.unresolved||b.metrics.openIssues?8:9;break;\n case 'email_approved':if(b.approved===true&&typeof b.to==='string'&&/^[^\\s@,;<>]+@[^\\s@,;<>]+\\.[^\\s@,;<>]+$/.test(b.to)&&typeof b.message==='string'&&b.message.length<600)route=10;break;\n}\nreturn [{json:{...b,route}}];"
+      }
+    },
+    {
+      "id": "op-2",
+      "name": "Operational path",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 11,
+        "output": "={{ $json.route }}"
+      }
+    },
+    {
+      "id": "op-3",
+      "name": "invalid",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        -624
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, operationId, ready}=$input.first().json;\nreturn [{json:{eventId,version,operationId,action:'invalid',}}];"
+      }
+    },
+    {
+      "id": "op-4",
+      "name": "release ready",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        -468
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, operationId, ready}=$input.first().json;\nreturn [{json:{eventId,version,operationId,action:'release_ready',ready}}];"
+      }
+    },
+    {
+      "id": "op-5",
+      "name": "wait",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        -312
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, operationId, ready}=$input.first().json;\nreturn [{json:{eventId,version,operationId,action:'wait',}}];"
+      }
+    },
+    {
+      "id": "op-6",
+      "name": "request review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        -156
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, operationId, ready}=$input.first().json;\nreturn [{json:{eventId,version,operationId,action:'request_review',}}];"
+      }
+    },
+    {
+      "id": "op-7",
+      "name": "seek approval",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, operationId, ready}=$input.first().json;\nreturn [{json:{eventId,version,operationId,action:'seek_approval',}}];"
+      }
+    },
+    {
+      "id": "op-8",
+      "name": "review partial",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        156
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, operationId, ready}=$input.first().json;\nreturn [{json:{eventId,version,operationId,action:'review_partial',}}];"
+      }
+    },
+    {
+      "id": "op-9",
+      "name": "manual intervention",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        312
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, operationId, ready}=$input.first().json;\nreturn [{json:{eventId,version,operationId,action:'manual_intervention',}}];"
+      }
+    },
+    {
+      "id": "op-10",
+      "name": "publish revision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        468
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, operationId, ready}=$input.first().json;\nreturn [{json:{eventId,version,operationId,action:'publish_revision',}}];"
+      }
+    },
+    {
+      "id": "op-11",
+      "name": "follow up",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        624
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, operationId, ready}=$input.first().json;\nreturn [{json:{eventId,version,operationId,action:'follow_up',}}];"
+      }
+    },
+    {
+      "id": "op-12",
+      "name": "final review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        780
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, operationId, ready}=$input.first().json;\nreturn [{json:{eventId,version,operationId,action:'final_review',}}];"
+      }
+    },
+    {
+      "id": "op-13",
+      "name": "Approved client email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        965
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.resend.com/emails",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.operationId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({from:'EVENTOS <events@example.invalid>',to:[$json.to],subject:'Approved schedule update',text:$json.message}) }}",
+        "options": {
+          "timeout": 7000,
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "op-14",
+      "name": "Check provider receipt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1050,
+        965
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, operationId}=$('Validate and route').first().json;\nconst r=$input.first().json;\nconst action=r.statusCode===200&&r.body?.id?'provider_accepted':r.statusCode>=400&&r.statusCode<500&&r.statusCode!==429?'permanent_failure':null;\nreturn [{json:{eventId,version,operationId,action}}];"
+      }
+    }
+  ],
+  "connections": {
+    "Operations": {
+      "main": [
+        [
+          {
+            "node": "Validate and route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and route": {
+      "main": [
+        [
+          {
+            "node": "Operational path",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Operational path": {
+      "main": [
+        [
+          {
+            "node": "invalid",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "release ready",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "wait",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "request review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "seek approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "review partial",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "manual intervention",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "publish revision",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "follow up",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "final review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Approved client email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved client email": {
+      "main": [
+        [
+          {
+            "node": "Check provider receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  }
+}

@@ -5,6 +5,8 @@ import 'package:serverpod/serverpod.dart';
 import 'generated/protocol.dart';
 import 'recovery.dart';
 import 'workflow.dart';
+import 'adviser.dart';
+import 'lifecycle.dart';
 
 int _now() => DateTime.now().millisecondsSinceEpoch;
 
@@ -89,6 +91,24 @@ Future<String> _update(
   bool callback = false,
 }) async {
   final out = <Data>[];
+  final operations = <Data>[];
+  Data? suggestion;
+  if (action == 'advise') {
+    final snapshot = await RecoveryEvent.db.findById(session, id);
+    if (snapshot == null || snapshot.owner != user) return 'denied';
+    final old = Recovery(jsonDecode(snapshot.data));
+    if (value < 1 ||
+        value > old.incidents.length ||
+        old.version != version ||
+        old.incidents[value - 1]['outcome'] != 'review') {
+      return 'stale';
+    }
+    if (!aiEnabled) return 'unavailable';
+    suggestion = await interpret(
+      evidence(old, old.incidents[value - 1], _now()),
+    );
+    if (suggestion == null) return 'unavailable';
+  }
   final result = await session.db.transaction((tx) async {
     final row = await RecoveryEvent.db.findById(
       session,
@@ -139,6 +159,14 @@ Future<String> _update(
       case 'read':
       case 'join':
         break;
+      case 'startTask':
+      case 'finishTask':
+      case 'blockTask':
+      case 'delayTask':
+        if (plan.version != version) return refuse('stale');
+        final input = objectInput(detail);
+        if (person == null || input == null) return refuse('invalid');
+        status = plan.execute(value, command, input, user!, now);
       case 'ackOfficial':
         if (person == null || person['user'] != user) return refuse('denied');
         if (plan.version != version ||
@@ -189,6 +217,63 @@ Future<String> _update(
         if (!owner) return refuse('denied');
         if (version != plan.version) return refuse('stale');
         switch (command) {
+          case 'advise':
+            if (value < 1 || value > plan.incidents.length) {
+              return refuse('invalid');
+            }
+            final issue = plan.incidents[value - 1];
+            if (issue['outcome'] != 'review' ||
+                validateAdvice(suggestion, evidence(plan, issue, now)) ==
+                    null) {
+              return refuse('stale');
+            }
+            issue['advice'] = suggestion;
+            plan.record(
+              'ai_candidate',
+              now,
+              person: people[issue['index']],
+              detail: user,
+            );
+          case 'clientPreference':
+            if (detail.isNotEmpty &&
+                (!RegExp(
+                      r'^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$',
+                    ).hasMatch(detail) ||
+                    detail.length > 200)) {
+              return refuse('invalid');
+            }
+            plan.state['clientEmail'] = detail.isEmpty ? null : detail;
+            plan.record('communication_preference', now, detail: user);
+          case 'email':
+            if (!operationsEnabled) return 'unavailable';
+            if (plan.phase != 'committed' ||
+                plan.state['clientEmail'] == null ||
+                detail != plan.state['clientEmail']) {
+              return refuse('invalid');
+            }
+            final mail = plan.state['communications'] as List;
+            if (mail.any((m) => m['version'] == version)) {
+              return refuse('duplicate');
+            }
+            mail.add({'version': version, 'status': 'pending', 'at': now});
+            plan.record('email_approved', now, detail: user);
+          case 'configureTask':
+            final input = objectInput(detail);
+            if (person == null || input == null) return refuse('invalid');
+            status = plan.configure(value, input, user!, now);
+          case 'resumeTask':
+          case 'recoverTask':
+            status = plan.resolveIncident(value, command, detail, user!, now);
+          case 'alternative':
+            status = plan.propose(
+              value,
+              int.tryParse(detail) ?? -1,
+              user!,
+              now,
+            );
+          case 'performance':
+            plan.state['performance'] = plan.summarize(now);
+            plan.record('report_generated', now, detail: user);
           case 'role':
             if (person == null || !roles.contains(detail)) {
               return refuse('invalid');
@@ -207,7 +292,10 @@ Future<String> _update(
           case 'disrupt':
             if (plan.phase != 'scheduled' ||
                 value < 1 ||
-                value > people.length) {
+                value > people.length ||
+                people
+                    .take(value)
+                    .any((p) => taskOf(p)['status'] == 'completed')) {
               return refuse('invalid');
             }
             plan.disrupt(value, now);
@@ -270,6 +358,8 @@ Future<String> _update(
           e['kind'] == 'stale_response') {
         continue;
       }
+      final operational = operationEvent(plan, id, e);
+      if (operational != null && operationsEnabled) operations.add(operational);
       final p = e['kind'] == 'notify' ? people[e['index']] : null;
       final report = plan.reports
           .where(
@@ -293,8 +383,56 @@ Future<String> _update(
       });
     }
     if (callback || internal || status != 'ok') return status;
-    return jsonEncode(plan.view(user!, owner, now));
+    return jsonEncode({
+      ...plan.view(user!, owner, now),
+      if (owner) ...{
+        'aiEnabled': aiEnabled,
+        'operationsEnabled': operationsEnabled,
+        'clientCopy': plan.phase == 'committed' ? clientCopy(plan) : null,
+      },
+    });
   });
+  for (final event in operations) {
+    final outcome = await orchestrate(event);
+    await session.db.transaction((tx) async {
+      final row = await RecoveryEvent.db.findById(
+        session,
+        id,
+        transaction: tx,
+        lockMode: LockMode.forUpdate,
+      );
+      if (row == null) return;
+      final current = Recovery(jsonDecode(row.data));
+      if (event['kind'] == 'email_approved') {
+        final mail = (current.state['communications'] as List).firstWhere(
+          (m) => m['version'] == event['version'],
+        );
+        mail['status'] = outcome;
+      } else if (current.version != event['version']) {
+        return;
+      }
+      if (outcome == 'release_ready') {
+        for (final j in event['ready']) {
+          if (current.prerequisites(j) &&
+              taskOf(current.people[j])['status'] == 'ready') {
+            taskOf(current.people[j])['notice'] =
+                'Prerequisites completed. Ready to start.';
+          }
+        }
+      }
+      if (event['kind'] == 'report_generated' &&
+          current.state['performance']?['at'] == event['at']) {
+        current.state['performance']['review'] = outcome;
+      }
+      current.record(
+        outcome == 'failed' ? 'manual_escalation' : 'workflow_result',
+        _now(),
+        detail: '${event["kind"]} · $outcome',
+      );
+      row.data = jsonEncode(current.state);
+      await RecoveryEvent.db.updateRow(session, row, transaction: tx);
+    });
+  }
   await Future.wait(
     out.map((event) async {
       if (event['kind'] != 'notify') {

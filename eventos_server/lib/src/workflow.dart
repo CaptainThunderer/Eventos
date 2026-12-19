@@ -26,11 +26,17 @@ Future<String?> dispatch(Data event, {String? url, String? secret}) async {
         result['version'] != event['version']) {
       return null;
     }
+    if (event['operationId'] != null &&
+        result['operationId'] != event['operationId']) {
+      return null;
+    }
     return result['action'] as String?;
   }
 
   try {
-    return await send().timeout(const Duration(seconds: 2));
+    return await send().timeout(
+      Duration(seconds: event['kind'] == 'email_approved' ? 10 : 2),
+    );
   } catch (_) {
     return null;
   } finally {
