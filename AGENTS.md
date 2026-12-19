@@ -1,85 +1,116 @@
-# Flutter & Serverpod project
+# EVENTOS · Flutter & Serverpod Engineering Guide
 
-This project is a Flutter app (frontend) backed by a Serverpod server (backend). Always build the app's backend with Serverpod.
-Build for multiple users, use Serverpod's built-in authentication, which is already set up in `lib/server.dart`. The database is PostgreSQL.
+This project is an existing Flutter application (`eventos_flutter`) backed by a Serverpod `4.2.0` server (`eventos_server`) and shared generated client (`eventos_client`) in a Dart workspace (`pubspec.yaml`), with PostgreSQL storage and optional n8n workflows (`n8n/`).
 
-The `serverpod-*` skills cover how to work with Serverpod: start with `serverpod-overview`, which explains the runner, the `serverpod` MCP tools and the checklist below. If you cannot access the `serverpod` and `dart` MCP servers, STOP and tell the user how to enable them.
+Primary development uses **VS Code** and the **standalone Serverpod CLI (`4.2.0`)**. **Serverpod App Studio** and MCP servers (`serverpod`, `dart`) are **optional** and must not block local development, testing, or code edits when unavailable. Likewise, optional cloud AI (Gemini) and n8n integrations must never block local development or core workflows.
 
-## Serverpod App Studio
+## Workspace Structure
 
-The user works on this project in `Serverpod App Studio`, a desktop app for Mac and Windows (it works the same on both) that runs the Serverpod runner and shows the Flutter app in a live preview next to its server log. Where the skills say the user runs `serverpod start`, the user has `Serverpod App Studio` instead. The user may be new to programming: explain everything in plain, non-technical language, and NEVER ask the user to run command line tools.
+- `pubspec.yaml`: Root Dart workspace (`sdk: '^3.12.2'`) linking `eventos_client`, `eventos_server`, and `eventos_flutter`.
+- `eventos_server/`: Serverpod `4.2.0` backend (`lib/server.dart`, `lib/src/` domain/endpoints, `config/*.yaml`, `migrations/`, `test/`).
+- `eventos_client/`: Generated Serverpod client protocol package (`lib/src/protocol/`).
+- `eventos_flutter/`: Flutter frontend (`flutter: '^3.44.4'`), `Desk` UI in `lib/main.dart`, operations dialogs in `lib/operations.dart`, Softly theme in `lib/softly.dart`, client setup in `lib/client.dart`, and driver entrypoint in `lib/driver.dart`.
+- `n8n/`: Optional policy (`eventos-recovery.json`) and operations (`eventos-operations.json`) workflow exports plus offline contract harnesses (`check.cjs`, `check-operations.cjs`).
 
-In `Serverpod App Studio` the user can:
+## Development Workflow (VS Code & Standalone Serverpod CLI)
 
-- Open the project, which starts the server and the Flutter app, or connects to them if they are already running. Closing the project stops them.
-- See the app in the preview, as a phone (portrait or landscape) or on a desktop.
-- Read the server's log (Logs → Show Logs).
-- Hot Restart (⚡ button, ⌘R on Mac, Ctrl+R on Windows), which also reloads the preview, and Full Restart (circular arrow button, ⇧⌘R or Ctrl+Shift+R).
-- Create and apply database migrations (Server menu, ⌘M or Ctrl+M).
-- Put the app online on Serverpod Cloud (Publish to Cloud, in the side panel).
+Open `D:\Coding\Eventos` in VS Code and run CLI commands from the directory specified below.
 
-When nothing is running, start the runner with `serverpod runner start` in `eventos_server` as the skills describe. `Serverpod App Studio` connects to it by itself, and to a runner you restart with `serverpod runner stop` and `serverpod runner start`.
+### Dependencies & Generated Code
 
-Keep the app inside `Serverpod App Studio`. Unless the user asks for it, NEVER:
+- Resolve workspace dependencies from the repository root (`D:\Coding\Eventos`):
+  ```powershell
+  flutter pub get --enforce-lockfile
+  ```
+- Do **not** manually edit generated files under `eventos_server/lib/src/generated/`, `eventos_client/lib/src/protocol/`, or `eventos_server/test/integration/test_tools/serverpod_test_tools.dart`.
+- When Serverpod endpoints or `.spy.yaml` models change, regenerate protocol and client code from `D:\Coding\Eventos\eventos_server`:
+  ```powershell
+  serverpod generate
+  ```
+- Only create and apply database migrations when `.spy.yaml` schema changes actually require them (run from `D:\Coding\Eventos\eventos_server`):
+  ```powershell
+  serverpod create-migration
+  serverpod migrate
+  ```
+- Preserve `eventos_server/.serverpod/development/eventos_pgdata` and `eventos_server/config/passwords.yaml`; never reset or delete local database data without explicit user approval.
 
-- run `flutter run`, `serverpod start`, or anything else that launches the app on its own,
-- launch the Flutter app on another device (Chrome, macOS, Windows, iOS, Android), open it in a web browser, or use `spawn_flutter_app`,
-- leave the server stopped.
+### Server Workflow (Standalone Runner & Direct Execution)
 
-To show the user the app, tell them to look at the preview in `Serverpod App Studio`, or to open the project there if they have not. If the preview still shows the old app after a `hot_restart`, ask the user to press Hot Restart.
+Default local ports configured in `eventos_server/config/development.yaml`:
+- API server: `http://localhost:8180` (port `8180` is used because Apache may occupy `8080`)
+- Insights server: `http://localhost:8081`
+- Web server: `http://localhost:8082`
+- Embedded PostgreSQL: `localhost:8090` (database `eventos`, user `postgres`, `dataPath: .serverpod/development/eventos_pgdata`)
 
-## Screenshots of the preview
+Manage the standalone Serverpod runner from `D:\Coding\Eventos\eventos_server` (pass `--no-flutter` when running the Flutter client independently):
 
-To see the app as the user sees it in the preview, ask `Serverpod App Studio` for a screenshot:
+```powershell
+cd D:\Coding\Eventos\eventos_server
+serverpod runner start --no-flutter
+serverpod runner status
+serverpod runner attach
+serverpod runner stop
+```
 
-1. Read `.appstudio/preview.json` in the project's root folder. `Serverpod App Studio` writes it while the project is open, and deletes it when the project closes: no file means the project is not open there. `screenshotUrl` is where to send the request and `token` is its password. Both change every time the project opens, so read the file again before each screenshot.
-2. Send a POST with the token. On Windows, write `curl.exe`: in PowerShell, `curl` is a different command.
+*(Alternatively, `serverpod start --no-flutter` runs the interactive TUI in the foreground; `Serverpod App Studio` is an optional alternative.)*
 
-   ```sh
-   curl -s -X POST -H "Authorization: Bearer <token>" <screenshotUrl>
-   ```
+If you need to run the compiled/source server directly without the watch/TUI/MCP runner sockets, ensure local credentials (`eventos_server/config/passwords.yaml` or `SERVERPOD_PASSWORD_*`) and PostgreSQL (`8090`) are running first:
 
-3. The answer is JSON. `path` is the PNG it saved in `.appstudio/screenshots/`, with its `width` and `height` in pixels; open that file to look at it. An answer with `error` instead says why there is no screenshot, usually that the app is still starting.
+```powershell
+cd D:\Coding\Eventos\eventos_server
+serverpod database start
+dart run bin/main.dart --mode development
+```
 
-The screenshot shows the app at the size the user picked (phone or desktop), without the phone frame around it. `preview.json` and the screenshots are in `.gitignore`; delete screenshots you no longer need.
+Check `serverpod version` against `eventos_server/pubspec.yaml` (`4.2.0`) before upgrading; never downgrade Serverpod or alter major dependency versions without approval.
 
-## Keep Serverpod up to date
+### Flutter Workflow
 
-At the start of a session, compare `serverpod version` with the `serverpod` dependency in `eventos_server/pubspec.yaml`. If the CLI is newer, upgrade the project to the CLI's version with the `serverpod-upgrading` skill, then tell the user in a sentence or two. NEVER downgrade the project without asking first.
+Run the Flutter app independently from `D:\Coding\Eventos\eventos_flutter`:
 
-## Putting the app online
+```powershell
+cd D:\Coding\Eventos\eventos_flutter
+flutter run -d chrome -t lib/main.dart
+```
 
-When a version of the app works and the user is happy with it, suggest putting it online on Serverpod Cloud, so others can use it: tell them to click **Publish to Cloud** in `Serverpod App Studio`'s side panel. Suggest it once the first version is finished, and again after a larger round of changes; not after every small edit, and not again in the same session if they said no.
+- **Entrypoints:** `lib/main.dart` is the normal interactive entrypoint (`Desk`). `lib/driver.dart` enables `flutter_driver` (`enableTextEntryEmulation: false`) and is used by `eventos_server/pubspec.yaml` (`serverpod.flutter_apps.eventos` on `device: web-server`) or automated driver testing.
+- **API URL:** `lib/client.dart` reads `eventos_flutter/assets/config.json` (`{"apiUrl": "http://localhost:8180"}`) or `--dart-define=SERVER_URL=http://localhost:8180/`.
 
-The first time, Publish to Cloud walks the user through creating a Serverpod Cloud project; after that it updates the one they have. When it is done it shows the app's addresses. NEVER run `serverpod cloud` or `scloud` yourself: the user publishes from `Serverpod App Studio`.
+## Validation Checklist
 
-## Checklist
+Run the applicable checks after changes (from the package directory shown):
 
-After doing changes, in this order:
+- `D:\Coding\Eventos\eventos_server`:
+  - `dart analyze --fatal-infos`
+  - `dart format --output=none --set-exit-if-changed .` (or `dart format .` when formatting edited server files)
+  - `dart test -x integration` (fast unit tests without starting a DB/server; run `dart test` when integration database coverage is required)
+- `D:\Coding\Eventos\eventos_flutter`:
+  - `flutter analyze`
+  - `flutter test`
+- `D:\Coding\Eventos\n8n`:
+  - `node check.cjs`
+  - `node check-operations.cjs`
 
-- `dart analyze` (CLI)
-- `dart format` (CLI)
-- `create_migration` and `apply_migrations` (MCP - only if necessary)
-- Do `serverpod` MCP `hot_restart` if required (hot reload is done automatically). Will also hot restart Flutter app
-- Run tests, if applicable (`dart test` in the server package)
-- Check `serverpod` MCP `tail_server_logs` and `tail_flutter_logs` for any issues.
+## Security, Secrets & Integrations
 
-## Testing the app
+- Built-in Serverpod authentication (`JwtConfigFromPasswords`, `ServerpodCloudEmailIdpConfig`) is configured in `eventos_server/lib/server.dart`.
+- **Never commit secrets or local runtime data:** keep `eventos_server/config/passwords.yaml`, `.env*`, API keys, tokens, and `.serverpod/` out of version control, and never place secrets in `eventos_flutter/assets/` or client code.
+- **Optional server-side integrations:**
+  - Gemini (`gemini-3.1-flash-lite` in `eventos_server/lib/src/adviser.dart`) reads `session.passwords['geminiApiKey']` (`passwords.yaml` or `SERVERPOD_PASSWORD_geminiApiKey`). Model output is strictly advisory and must pass deterministic schema, authorization, and scheduling checks.
+  - n8n webhooks (`EVENTOS_N8N_URL`, `EVENTOS_OPERATIONS_URL`, `EVENTOS_N8N_KEY`) are optional; the core app must continue working when Gemini and n8n are unconfigured or unreachable.
 
-If the user asks you to test the app:
+## EVENTOS Domain & Backend Policy Rules
 
-1. Use `get_flutter_app_dtd` (`serverpod` MCP) to get the Flutter app's DTD
-2. Pass the DTD to `connect_dart_tooling_daemon` (`dart` MCP) to connect to the app
-3. Use `flutter_driver` (`dart` MCP) to navigate through the app
-
-The app is launched from `eventos_flutter/lib/driver.dart`, which starts the Flutter driver extension with text entry emulation turned off so the app stays usable by hand. To let the driver type, set `enableTextEntryEmulation: true` there and `hot_restart` the app.
-
-## EVENTOS
-
-See OPERATIONS.md for the two dashboards and the jury demonstration. Activities use the existing booking slots. Task, incident, communication and performance data live in the locked event record. Keep the optional Gemini and n8n settings server-side. Model output is advisory and must pass schema, authorization and scheduling checks. The operations workflow is in n8n/eventos-operations.json. Keep the original n8n/eventos-recovery.json for policy decisions.
-
-The current milestone uses the standalone Serverpod runner and VS Code. See DEMO.md for the policy-controlled walkthrough. ConflictPolicy in eventos_server/lib/src/conflict_policy.dart extends the existing recovery aggregate. Owner identity is stored on RecoveryEvent. Roles are scoped to event assignments. Acknowledgment never approves a conflict or publishes a schedule. Only the organizer or an explicitly delegated signed-in judge or speaker can authorize a hard time window. Integration tokens always submit observations for review. Keep actor, revision, deadline and assignment validation inside the event transaction.
-
-The MVP covers event setup, the live schedule, recovery planning and participant responses. Each event has a dedicated room and 2–5 people. The organizer creates a schedule, shares private invitations and reports a room closure. Preserve the live disruption until commit. Never infer consent from delivery, silence or timeout.
-
-See eventos_server/lib/src/recovery.dart for the planner and policy, recovery_endpoint.dart for PostgreSQL transactions and permissions, and n8n/README.md for the workflow and demonstration. Flutter uses Desk in eventos_flutter/lib/main.dart. The local API uses port 8180 because Apache occupies 8080. The development database is in .serverpod/development/eventos_pgdata.
+- **Walkthroughs:** See `DEMO.md` (policy-controlled recovery) and `OPERATIONS.md` (organizer & staff dashboards and jury demonstration).
+- **Locked Aggregate:** `RecoveryEvent` (`eventos_server/lib/src/recovery_event.spy.yaml`) stores owner identity (`owner`), schedule/task/incident/communication/performance state (`data`), and earliest active deadline (`expires`).
+- **Core Modules:**
+  - `eventos_server/lib/src/recovery.dart` (with `part`s `conflict_policy.dart`, `operations.dart`, `performance.dart`): single-room 15-minute slot planner, 2–5 participants, max 3 proposal versions, protection windows, task prerequisites, and metrics.
+  - `eventos_server/lib/src/recovery_endpoint.dart`: `LockMode.forUpdate` PostgreSQL transactions, `RecoveryEndpoint` (`requireLogin => true`), and `AcknowledgmentEndpoint` (24-character per-assignment capability token).
+  - `eventos_server/lib/src/workflow.dart` & `lifecycle.dart`: outbound n8n dispatch and retry correlation.
+  - `n8n/eventos-operations.json` (operations workflow) and `n8n/eventos-recovery.json` (policy workflow); see `n8n/README.md`.
+- **Non-negotiable backend invariants (never weaken or move to Flutter):**
+  - Keep actor, ownership, role (`Participant`, `Judge`, `Speaker`, `Coordinator` scoped to event assignments), revision, deadline, and assignment validation inside the event PostgreSQL transaction.
+  - Acknowledgment never approves a conflict or publishes a schedule.
+  - Only the organizer—or an explicitly delegated signed-in `Judge`/`Speaker`—can authorize a hard time window.
+  - External capability tokens (`AcknowledgmentEndpoint`) are scoped to one assignment and always submit observations for organizer review (never delegated authority).
+  - Preserve the live disruption until commit, and never infer consent from delivery, silence, or timeout.
