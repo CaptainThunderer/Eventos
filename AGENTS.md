@@ -76,7 +76,7 @@ The app is launched from `eventos_flutter/lib/driver.dart`, which starts the Flu
 
 ## EVENTOS
 
-See OPERATIONS.md for the two dashboards and the jury demonstration. Activities use the existing booking slots. Task, incident, communication and performance data live in the locked event record. Keep the optional OpenAI and n8n settings server-side. Model output is advisory and must pass schema, authorization and scheduling checks. The operations workflow is in n8n/eventos-operations.json. Keep the original n8n/eventos-recovery.json for policy decisions.
+See OPERATIONS.md for the two dashboards and the jury demonstration. Activities use the existing booking slots. Task, incident, communication and performance data live in the locked event record. Keep the optional Gemini and n8n settings server-side. Model output is advisory and must pass schema, authorization and scheduling checks. The operations workflow is in n8n/eventos-operations.json. Keep the original n8n/eventos-recovery.json for policy decisions.
 
 The current milestone uses the standalone Serverpod runner and VS Code. See DEMO.md for the policy-controlled walkthrough. ConflictPolicy in eventos_server/lib/src/conflict_policy.dart extends the existing recovery aggregate. Owner identity is stored on RecoveryEvent. Roles are scoped to event assignments. Acknowledgment never approves a conflict or publishes a schedule. Only the organizer or an explicitly delegated signed-in judge or speaker can authorize a hard time window. Integration tokens always submit observations for review. Keep actor, revision, deadline and assignment validation inside the event transaction.
 

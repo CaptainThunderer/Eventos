@@ -30,12 +30,14 @@ Configure secrets on the server or in the integration provider. Never add them t
 
 | Setting | Purpose |
 | --- | --- |
-| OPENAI_API_KEY and EVENTOS_AI_MODEL | Opt-in OpenAI Responses API model supporting strict JSON Schema |
+| `geminiApiKey` in Serverpod passwords | Optional Gemini 3.1 Flash-Lite via generateContent |
 | EVENTOS_N8N_KEY | Header credential shared with the outbound workflow webhooks |
 | EVENTOS_N8N_URL | Original policy workflow URL |
 | EVENTOS_OPERATIONS_URL | Lifecycle workflow URL |
 
-The [OpenAI structured output](https://developers.openai.com/api/docs/guides/structured-outputs/) schema requires activity, resource, from, until, candidate, explanation and recommendation. The server supplies the affected assignment, reported interval and enumerated feasible starts. The model interprets the description and suggests a resource and a choice. Unknown resources, altered intervals, invalid slots, extra keys and oversized text fail validation. The server rechecks the current record before using a candidate. Advice never grants permission. Reports can include suggestions from incident analysis. Metrics and client text are deterministic. The system does not ask a model to establish causation or send messages.
+In VS Code add `geminiApiKey` under `development:` in the ignored `eventos_server/config/passwords.yaml` and restart the standalone server. Keep keys out of Flutter and Git. Only enable for events permitted to send activity titles, incident notes and planning facts to Google. A missing key, rejected response or 12-second timeout leaves manual deterministic planning available. One retry is permitted on 429 or server errors.
+
+The [Gemini structured output](https://ai.google.dev/gemini-api/docs/structured-output) schema requires activity, resource, from, until, candidate, explanation and recommendation. The server supplies the affected assignment, reported interval and enumerated feasible starts. The model interprets the description and suggests a resource and a choice. Unknown resources, altered intervals, invalid slots, extra keys and oversized text fail validation. The server rechecks the current record before using a candidate. Advice never grants permission. Reports can include suggestions from incident analysis. Metrics and client text are deterministic. The system does not ask a model to establish causation or send messages.
 
 See [workflow setup](n8n/README.md) for both exports. The local harness runs the exported decision code and simulated provider outcomes. It is not a live n8n installation.
 

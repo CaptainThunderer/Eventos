@@ -92,6 +92,8 @@ Future<String> _update(
 }) async {
   final out = <Data>[];
   final operations = <Data>[];
+  final apiKey = session.passwords['geminiApiKey'];
+  final aiEnabled = apiKey?.trim().isNotEmpty == true;
   Data? suggestion;
   if (action == 'prioritize') {
     final snapshot = await RecoveryEvent.db.findById(session, id);
@@ -102,6 +104,7 @@ Future<String> _update(
     }
     suggestion = await interpret(
       reviewEvidence(old.state['performance']),
+      apiKey: apiKey,
       review: true,
     );
     if (suggestion == null) return 'unavailable';
@@ -119,6 +122,7 @@ Future<String> _update(
     if (!aiEnabled) return 'unavailable';
     suggestion = await interpret(
       evidence(old, old.incidents[value - 1], _now()),
+      apiKey: apiKey,
     );
     if (suggestion == null) return 'unavailable';
   }
