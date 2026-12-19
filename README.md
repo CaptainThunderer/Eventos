@@ -260,7 +260,7 @@ Current workflows in `.github/workflows/` ([analyze.yml](.github/workflows/analy
 | [eventos_flutter/README.md](eventos_flutter/README.md) | Frontend architecture, entrypoints, API configuration, and widget tests |
 | [eventos_client/README.md](eventos_client/README.md) | Generated Serverpod protocol client usage and regeneration workflow |
 | [n8n/README.md](n8n/README.md) | Optional n8n webhook contracts, Resend email setup, and offline harness guide |
-| [.github/README.md](.github/README.md) | Summary of GitHub Actions workflows and local pre-PR verification gaps |
+| [.github/WORKFLOWS.md](.github/WORKFLOWS.md) | Summary of GitHub Actions workflows and local pre-PR verification gaps |
 
 ---
 
