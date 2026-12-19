@@ -202,7 +202,7 @@ extension _Operations on _DeskState {
 
   Future<void> reportIssue(Data d, Data t, bool delay) async {
     var text = '';
-    var units = 1;
+    var units = 1, subject = '', resource = '';
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -226,6 +226,22 @@ extension _Operations on _DeskState {
                     helperText: 'Keep personal details out of the report.',
                     helperMaxLines: 2,
                   ),
+                ),
+                TextField(
+                  maxLength: 60,
+                  decoration: const InputDecoration(
+                    labelText: 'Location or resource',
+                    hintText: 'e.g. Main stage',
+                  ),
+                  onChanged: (v) => resource = v.trim(),
+                ),
+                TextField(
+                  maxLength: 80,
+                  decoration: const InputDecoration(
+                    labelText: 'Issue to share with staff',
+                    hintText: 'e.g. Audio outage',
+                  ),
+                  onChanged: (v) => subject = v.trim(),
                 ),
                 label('Estimated time affected'),
                 DropdownButton<int>(
@@ -275,6 +291,8 @@ extension _Operations on _DeskState {
       detail: jsonEncode({
         'note': text,
         'delay': units,
+        if (subject.isNotEmpty) 'subject': subject,
+        if (resource.isNotEmpty) 'resource': resource,
         'revision': t['revision'],
       }),
     );
@@ -321,12 +339,8 @@ extension _Operations on _DeskState {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
             decoration: BoxDecoration(
-              color: disrupted
-                  ? caution
-                  : complete || state == 'ready'
-                  ? wash
-                  : wash,
-              borderRadius: BorderRadius.circular(14),
+              color: disrupted ? caution : wash,
+              border: Border.all(color: ink),
             ),
             child: Text(
               p['disrupted'] ? 'Disrupted' : state,
@@ -445,6 +459,66 @@ extension _Operations on _DeskState {
       Text(t['title'], style: title.copyWith(fontSize: 22)),
       Text(time(issue['at'])),
       gap,
+      if (issue['score'] != null) ...[
+        Text(
+          'PRIORITY ${issue['score']} / 100  ·  ${issue['unique']} reporters  ·  ${issue['total']} reports',
+          style: mono,
+        ),
+        Text(
+          '${issue['resource'] ?? "Event room"} · ${issue['subject'] ?? issue["kind"]}',
+        ),
+        if (d['owner'] && issue['outcome'] == 'review') ...[
+          Wrap(
+            spacing: 5,
+            children: [
+              for (int level = 1; level <= 3; level++)
+                ChoiceChip(
+                  label: Text(['Low', 'Medium', 'High'][level - 1]),
+                  selected: (issue['severity'] ?? 1) == level,
+                  onSelected: issue['emergency'] == true
+                      ? null
+                      : (_) => send(
+                          'verifySeverity',
+                          value: issue['id'],
+                          detail: '$level',
+                          version: d['version'],
+                        ),
+                ),
+            ],
+          ),
+          if (issue['emergency'] != true)
+            TextButton(
+              onPressed: () async {
+                final why = await prompt(
+                  'Urgent escalation',
+                  'Record the reason for overriding the normal queue.',
+                  'Reason',
+                  'Escalate',
+                );
+                if (why != null && mounted) {
+                  await send(
+                    'emergency',
+                    value: issue['id'],
+                    detail: why,
+                    version: d['version'],
+                  );
+                }
+              },
+              child: const Text('Escalate emergency'),
+            ),
+          if (issue['sources'] != null)
+            ExpansionTile(
+              title: const Text('Reporter evidence'),
+              children: [
+                for (final source in issue['sources'])
+                  ListTile(
+                    title: Text(source['note']),
+                    subtitle: Text(time(source['at'])),
+                  ),
+              ],
+            ),
+        ],
+      ],
       Text(issue['note']),
       Text('Reported impact   ${(issue["until"] - issue["slot"]) * 15} min'),
       if (issue['impact'].isNotEmpty)
@@ -564,61 +638,62 @@ extension _Operations on _DeskState {
   List<Widget> analysisCards(Data d) {
     final Data? r = d['performance'];
     return [
-      panel([
-        label('Client updates'),
-        gap,
-        Text(d['clientEmail'] ?? 'Off · No client email configured'),
-        TextButton(
-          onPressed: () async {
-            final email = await prompt(
-              'Client communication',
-              'Provide the authorized recipient. Leave blank to opt out. Each email requires your separate approval.',
-              'Client email',
-              'Save preference',
-              initial: d['clientEmail'] ?? '',
-            );
-            if (mounted && email != null) {
-              await send(
-                'clientPreference',
-                detail: email,
-                version: d['version'],
-              );
-            }
-          },
-          child: const Text('Edit preference'),
-        ),
-        if (!d['operationsEnabled'])
-          const Text('Email workflow offline · Sending disabled.'),
-        if (d['clientCopy'] != null && d['clientEmail'] != null) ...[
-          Text(d['clientCopy']),
+      if (d['finishedAt'] == null)
+        panel([
+          label('Client updates'),
           gap,
-          if (d['operationsEnabled'] &&
-              !d['communications'].any((m) => m['version'] == d['version']))
-            button('Review and send', () async {
-              if (await prompt(
-                        'Approve email?',
-                        'To ${d["clientEmail"]}\n\n${d["clientCopy"]}',
-                        '',
-                        'Send approved update',
-                      ) !=
-                      null &&
-                  mounted) {
+          Text(d['clientEmail'] ?? 'Off · No client email configured'),
+          TextButton(
+            onPressed: () async {
+              final email = await prompt(
+                'Client communication',
+                'Provide the authorized recipient. Leave blank to opt out. Each email requires your separate approval.',
+                'Client email',
+                'Save preference',
+                initial: d['clientEmail'] ?? '',
+              );
+              if (mounted && email != null) {
                 await send(
-                  'email',
+                  'clientPreference',
+                  detail: email,
                   version: d['version'],
-                  detail: jsonEncode({
-                    'recipient': d['clientEmail'],
-                    'text': d['clientCopy'],
-                  }),
                 );
               }
-            }),
-        ],
-        for (final m in d['communications'])
-          Text(
-            'v${m["version"]} · ${m["status"].replaceAll("_", " ")} · ${time(m["at"])}',
+            },
+            child: const Text('Edit preference'),
           ),
-      ]),
+          if (!d['operationsEnabled'])
+            const Text('Email workflow offline · Sending disabled.'),
+          if (d['clientCopy'] != null && d['clientEmail'] != null) ...[
+            Text(d['clientCopy']),
+            gap,
+            if (d['operationsEnabled'] &&
+                !d['communications'].any((m) => m['version'] == d['version']))
+              button('Review and send', () async {
+                if (await prompt(
+                          'Approve email?',
+                          'To ${d["clientEmail"]}\n\n${d["clientCopy"]}',
+                          '',
+                          'Send approved update',
+                        ) !=
+                        null &&
+                    mounted) {
+                  await send(
+                    'email',
+                    version: d['version'],
+                    detail: jsonEncode({
+                      'recipient': d['clientEmail'],
+                      'text': d['clientCopy'],
+                    }),
+                  );
+                }
+              }),
+          ],
+          for (final m in d['communications'])
+            Text(
+              'Revision ${m["version"]} · ${m["status"].replaceAll("_", " ")} · ${time(m["at"])}',
+            ),
+        ]),
       panel([
         label('Event review'),
         gap,
@@ -627,11 +702,29 @@ extension _Operations on _DeskState {
           style: title,
         ),
         gap,
-        button(
-          r == null ? 'Generate report' : 'Refresh report',
-          () => send('performance', version: d['version']),
-        ),
-        if (d['aiEnabled'] == true && r != null)
+        if (d['finishedAt'] == null)
+          button(
+            r == null ? 'Generate report' : 'Refresh report',
+            () => send('performance', version: d['version']),
+          ),
+        if (d['finishedAt'] == null &&
+            d['tasks'].every((t) => t['status'] == 'completed'))
+          OutlinedButton(
+            onPressed: () async {
+              if (await prompt(
+                        'Complete this event?',
+                        'Save the final report, close invitations and make operational records read-only.',
+                        '',
+                        'Complete event',
+                      ) !=
+                      null &&
+                  mounted) {
+                await send('finishEvent', version: d['version']);
+              }
+            },
+            child: const Text('Complete event'),
+          ),
+        if (d['finishedAt'] == null && d['aiEnabled'] == true && r != null)
           TextButton(
             onPressed: busy
                 ? null
@@ -724,7 +817,7 @@ extension _Operations on _DeskState {
           ],
           for (final e in r['decisions'])
             Text(
-              '${time(e["at"])} · ${e["kind"].replaceAll("_", " ")} · v${e["version"]}',
+              '${time(e["at"])} · ${e["kind"].replaceAll("_", " ")} · Revision ${e["version"]}',
             ),
         ]),
         panel([
@@ -741,7 +834,7 @@ extension _Operations on _DeskState {
     ];
   }
 
-  List<Widget> dashboard(Data d) {
+  List<Widget> dashboard(Data d, bool desktop) {
     final owner = d['owner'] as bool;
     final tasks = (d['tasks'] as List? ?? [])
         .where((t) => owner || t['assigned'])
@@ -757,7 +850,7 @@ extension _Operations on _DeskState {
       'Issues',
       if (owner) 'Report',
     ];
-    final wide = MediaQuery.sizeOf(context).width > 860 && owner;
+    final wide = desktop && owner;
     return [
       if (section != 1)
         panel([
@@ -766,11 +859,11 @@ extension _Operations on _DeskState {
           Text(d['name'], style: title),
           gap,
           Text(
-            '$done of ${tasks.length} tasks complete    ·    Official v${d["official"]}',
+            '$done of ${tasks.length} tasks complete    ·    ${d['official'] == 0 ? 'Original schedule' : 'Official revision ${d["official"]}'}',
           ),
           gap,
           ClipRRect(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.zero,
             child: TweenAnimationBuilder<double>(
               duration: MediaQuery.disableAnimationsOf(context)
                   ? Duration.zero
@@ -781,33 +874,36 @@ extension _Operations on _DeskState {
             ),
           ),
           if (d['phase'] != 'scheduled')
-            Text('Recovery v${d["version"]} · ${d["phase"]}'),
+            Text('Recovery Revision ${d["version"]} · ${d["phase"]}'),
         ], tint: wash),
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (final (j, item) in tabs.indexed)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: ChoiceChip(
-                  selected: section == j,
-                  showCheckmark: false,
-                  shape: const RoundedRectangleBorder(),
-                  side: BorderSide.none,
-                  selectedColor: ink,
-                  backgroundColor: wash,
-                  labelStyle: TextStyle(
-                    color: section == j ? Colors.white : ink,
-                    fontWeight: FontWeight.w600,
+      if (!desktop)
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final (j, item) in tabs.indexed)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    selected: section == j,
+                    showCheckmark: false,
+                    shape: const RoundedRectangleBorder(),
+                    side: BorderSide.none,
+                    selectedColor: ink,
+                    backgroundColor: wash,
+                    labelStyle: TextStyle(
+                      color: section == j ? Colors.white : ink,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    label: Text(
+                      j == 2 && alerts > 0 ? 'Issues ($alerts)' : item,
+                    ),
+                    onSelected: (_) => switchSection(j),
                   ),
-                  label: Text(j == 2 && alerts > 0 ? 'Issues ($alerts)' : item),
-                  onSelected: (_) => switchSection(j),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
-      ),
       gap,
       if (section != 1 && d['problem'] != null)
         panel([
@@ -889,6 +985,38 @@ extension _Operations on _DeskState {
               'Report a blocker from a task or a time conflict from the timeline.',
             ),
           ]),
+        for (final observation in d['observations'] ?? [])
+          if (!owner)
+            panel([
+              label('Related issue · ${observation["resource"]}'),
+              Text(observation['subject']),
+              TextButton(
+                onPressed: () async {
+                  final note = await prompt(
+                    'Add observation',
+                    'Your note goes to the organizer for review.',
+                    'What did you see?',
+                    'Send observation',
+                  );
+                  if (mounted && note != null && note.isNotEmpty) {
+                    await send(
+                      'observe',
+                      value: observation['index'],
+                      version: d['version'],
+                      detail: jsonEncode({
+                        ...observation,
+                        'incident': observation['id'],
+                        'note': note,
+                        'delay': 1,
+                        'revision':
+                            d['tasks'][observation['index']]['revision'],
+                      }),
+                    );
+                  }
+                },
+                child: const Text('I observed this too'),
+              ),
+            ]),
         for (final issue in issues) incidentCard(d, issue),
         for (final r in d['reports'].reversed)
           requestPanel(d, r, (s) => when(d, s)),

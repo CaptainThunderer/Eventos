@@ -1,0 +1,32 @@
+name: Verify EVENTOS
+on:
+  push:
+    branches: ['review/**']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.4'
+      - run: flutter pub get
+      - name: Create temporary test credentials
+        run: |
+          for key in database redis emailSecretHashPepper jwtHmacSha512PrivateKey jwtRefreshTokenHashPepper; do
+            echo "SERVERPOD_PASSWORD_$key=$(openssl rand -hex 64)" >> "$GITHUB_ENV"
+          done
+      - name: Check server and client
+        run: |
+          dart analyze --fatal-infos
+          dart format --output=none --set-exit-if-changed eventos_server eventos_flutter/lib eventos_flutter/test
+      - run: dart test -j 1
+        working-directory: eventos_server
+      - run: flutter test
+        working-directory: eventos_flutter
+      - run: node n8n/check.cjs && node n8n/check-operations.cjs
