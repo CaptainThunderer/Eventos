@@ -1,26 +1,54 @@
 # EVENTOS
 
-EVENTOS is a Flutter and Serverpod application for single-room event scheduling, operational task coordination, incident reporting, policy-controlled schedule recovery, and participant communication.
+**Policy-controlled event scheduling, live operational coordination, and safe schedule recovery.**
 
-When a room closure, presenter conflict, or task delay disrupts a live schedule, organizers often lose track of downstream dependencies, verbal confirmations, and conflicting change requests. EVENTOS keeps the official schedule, task readiness, conflict reviews, recovery proposals, and audit history inside a single transactional backend record—so disruptions are resolved transparently without silently overwriting confirmed plans.
+EVENTOS is a multi-user Flutter and Serverpod application built for organizing and recovering single-room, time-slotted events when real-world disruptions occur. When a room becomes unavailable, a judge or speaker has a conflict, or a prerequisite activity runs late, EVENTOS keeps the official schedule intact until the organizer reviews the evidence, validates a feasible recovery plan, collects explicit acknowledgments, and commits the updated revision inside an atomic PostgreSQL transaction.
 
-## Core Capabilities
+---
+
+## Table of Contents
+
+- [Overview & Features](#overview--features)
+- [Architecture](#architecture)
+- [Technology Stack](#technology-stack)
+- [Prerequisites](#prerequisites)
+- [Installation & Local Setup](#installation--local-setup)
+- [Environment Configuration & Secrets](#environment-configuration--secrets)
+- [Optional Integrations](#optional-integrations)
+- [Running Tests & Validation](#running-tests--validation)
+- [Repository Documentation](#repository-documentation)
+- [Contributing](#contributing)
+- [License](#license)
+- [Security](#security)
+- [Acknowledgments & Project Status](#acknowledgments--project-status)
+
+---
+
+## Overview & Features
+
+Live events rely on tight coordination between organizers, participants, judges, speakers, and support staff. Ad-hoc spreadsheet edits or chat messages easily break task dependencies, overwrite confirmed slots, or lose track of who actually agreed to a time change.
+
+EVENTOS addresses this by separating **live disruptions**, **conflict observations**, **proposed recovery drafts**, and **official committed schedules** inside a single authoritative backend record (`RecoveryEvent`).
 
 ### Implemented Core Features
 
-- **Event setup & single-room scheduling:** Create events with 2–5 participants/bookings in 15-minute slots (`RecoveryEndpoint`, `Recovery`).
-- **Private invitations & role-scoped workspaces:** Invite participants via per-assignment invite codes and provide separate Organizer and Staff views (`Desk` in `eventos_flutter/lib/main.dart`).
-- **Tasks, prerequisites & protections:** Define activity titles, durations (1–15 minutes), priorities, staff assignments (with workload suggestions), strictly ordered task dependencies, locked slots, and earliest/latest start windows (`Operations`).
-- **Incident & delay reporting:** Assigned staff can start/complete ready tasks or report delays and blockers, pausing affected work for organizer review without mutating the official schedule.
-- **Policy-controlled recovery planning:** Bounded deterministic solver (`optimize`) fixes unaffected bookings, respects protected slots/windows and prerequisites, preserves existing acknowledgments with a high change penalty, and allows up to three proposal versions before requiring manual intervention.
-- **Conflict review & delegation:** Participants and staff submit structured conflict intervals (`ConflictPolicy`). Only the organizer—or an explicitly delegated signed-in `Judge` or `Speaker`—can authorize a hard unavailability constraint; `Coordinator` accounts can escalate reviews.
-- **Controlled circulation, acknowledgment & commit:** Organizers set response cutoffs, circulate proposals, track explicit acknowledgments or delivery failures, and issue final commits (or reasoned overrides when eligible).
-- **Operational snapshot & audit trail:** Deterministic performance metrics (`Performance.summarize`) and full decision history stored on `RecoveryEvent`.
+- **Event setup & single-room scheduling:** Create future events with 2–5 participants/bookings scheduled in 15-minute slots (`RecoveryEndpoint`, `Recovery`).
+- **Private invitations & role-scoped views:** Share per-assignment invite codes (`join`) so participants, judges, speakers, and coordinators claim their seats and access role-appropriate Organizer or Staff dashboards (`Desk` in `eventos_flutter/lib/main.dart`).
+- **Tasks, prerequisites & protection windows:** Configure activity titles, expected durations (1–15 minutes), priorities, staff assignments (with workload recommendations), strictly ordered task dependencies, locked slots, and earliest/latest start bounds (`Operations`).
+- **Live execution & incident reporting:** Assigned staff start and finish ready tasks or report delays and blockers, pausing affected tasks for organizer review without mutating the official schedule.
+- **Deterministic recovery planning:** Bounded solver (`optimize`) keeps unaffected bookings fixed, respects protected slots/windows and prerequisite order, preserves already-acknowledged offers with a high change penalty, and allows up to three proposal versions before escalating to manual intervention.
+- **Conflict reporting, review & delegation:** Staff and participants submit structured half-open unavailability intervals (`ConflictPolicy`). Only the organizer—or an explicitly delegated signed-in `Judge` or `Speaker`—can authorize a hard time constraint; `Coordinator` accounts can view and escalate pending reviews.
+- **Controlled circulation, acknowledgment & commit:** Organizers set response deadlines, circulate proposals, track explicit acknowledgments or delivery failures, and commit (or issue a reasoned override when eligible). Silence, delivery, or timeouts never imply consent.
+- **Operational snapshot & audit trail:** Deterministic performance metrics (`Performance.summarize`) and full decision history stored on the event record.
 
 ### Optional Integrations
 
-- **Gemini Flash-Lite (`gemini-3.1-flash-lite`):** Optional server-side advisory interpretation for incident analysis (`advise`) and snapshot prioritization (`prioritize`). Output is validated against strict JSON schemas and server-enforced constraints; it never grants permissions or modifies schedules directly.
-- **n8n Workflow Automation:** Optional outbound webhooks for recovery policy decisions (`n8n/eventos-recovery.json`), operational lifecycle events and Resend client emails (`n8n/eventos-operations.json`), and capability-token callbacks (`AcknowledgmentEndpoint`). The core application works without Gemini or n8n configured.
+- **Gemini operational advice:** Optional server-side advisory interpretation (`gemini-3.1-flash-lite`) for incident analysis and report prioritization.
+- **n8n workflow automation:** Optional outbound webhooks for policy routing, operational lifecycle notices, scoped capability-token callbacks (`AcknowledgmentEndpoint`), and organizer-approved client email delivery.
+
+The Serverpod backend remains authoritative for authentication, ownership, roles, revisions, deadlines, scheduling constraints, and commits. Neither Gemini nor n8n is required for normal application operation.
+
+---
 
 ## Architecture
 
@@ -31,155 +59,250 @@ flowchart LR
   API -->|"Locked Row Transactions (port 8090)"| DB[("PostgreSQL (RecoveryEvent)")]
   API -->|"Optional Advisory JSON"| AI["Gemini Flash-Lite API"]
   API -->|"Optional Webhooks (X-Eventos-Key)"| N8N["n8n Workflows"]
-  N8N -->|"Capability Token Callback"| API
+  N8N -->|"Scoped Token Callback"| API
 ```
 
-- **Frontend (`eventos_flutter`):** Cross-platform Flutter UI (`Desk` and operations dialogs in `lib/main.dart` and `lib/operations.dart`) authenticated via Serverpod's email/JWT widgets (`lib/screens/sign_in_screen.dart`), polling server state every three seconds.
-- **Backend (`eventos_server`):** Serverpod `4.2.0` server (`lib/server.dart`) exposing authenticated `RecoveryEndpoint` (`requireLogin => true`), capability-token `AcknowledgmentEndpoint`, and built-in auth (`JwtConfigFromPasswords`, `ServerpodCloudEmailIdpConfig`), plus a 10-second `startExpirySweep` background timer.
-- **Generated Client (`eventos_client`):** Shared protocol models and endpoint client generated from server definitions.
-- **Persistence:** PostgreSQL `recovery_event` table (`LockMode.forUpdate` transactions) storing owner identity, JSON schedule/task/incident/audit state, and the earliest active expiry timestamp.
+### Package & Directory Responsibilities
+
+| Path | Responsibility |
+| --- | --- |
+| `eventos_flutter/` | Cross-platform Flutter UI (`Desk` workspace, operations dialogs, Softly theme, Serverpod email auth, 3-second polling). |
+| `eventos_client/` | Generated Serverpod client protocol models and typed endpoint stubs consumed by `eventos_flutter`. |
+| `eventos_server/` | Serverpod `4.2.0` backend (`lib/server.dart`), endpoints, PostgreSQL `recovery_event` aggregate, deterministic planner, conflict/task policies, migrations, and unit/integration tests. |
+| `n8n/` | Optional n8n workflow exports (`eventos-recovery.json`, `eventos-operations.json`) and Node.js offline contract harnesses. |
+| `.github/` | GitHub Actions workflows for server static analysis, formatting, and optional Serverpod Cloud deployment. |
+
+### Entrypoints & Security Boundaries
+
+- **Flutter entrypoints:** `eventos_flutter/lib/main.dart` is the normal interactive entrypoint (`Desk`). `eventos_flutter/lib/driver.dart` enables `flutter_driver` (`enableTextEntryEmulation: false`) for automated testing and Serverpod's `flutter_apps` web-server target.
+- **Backend enforcement:** All ownership checks (`RecoveryEvent.owner`), event-scoped role permissions (`Participant`, `Judge`, `Speaker`, `Coordinator`), revision/deadline checks, conflict authorization, and `LockMode.forUpdate` PostgreSQL transactions live in `eventos_server`. External capability tokens on `AcknowledgmentEndpoint` are 24 characters, scoped to one assignment, and can only acknowledge, mark delivery failure, or submit observations for organizer review.
+
+---
 
 ## Technology Stack
 
-| Layer | Technology / Constraint |
+Verified from [pubspec.yaml](pubspec.yaml), [eventos_server/pubspec.yaml](eventos_server/pubspec.yaml), [eventos_flutter/pubspec.yaml](eventos_flutter/pubspec.yaml), [eventos_client/pubspec.yaml](eventos_client/pubspec.yaml), and `.github/workflows/`:
+
+| Component | Repository Specification |
 | --- | --- |
-| **Language & Workspace** | Dart SDK `^3.12.2` (root workspace in `pubspec.yaml`) |
+| **Dart Workspace** | Dart SDK `^3.12.2` |
 | **Frontend** | Flutter `^3.44.4`, `serverpod_flutter: 4.2.0`, `serverpod_auth_idp_flutter: 4.2.0`, `google_fonts: ^8.1.0` |
 | **Backend** | Serverpod `4.2.0`, `serverpod_auth_idp_server: 4.2.0`, `serverpod_cloud_storage: 4.2.0` |
-| **Database** | PostgreSQL (embedded Serverpod development config in `eventos_server/config/development.yaml`) |
-| **Optional Automation** | n8n workflow exports (`n8n/`), Node.js (for offline contract checks) |
-| **Optional AI** | Google Gemini (`gemini-3.1-flash-lite`) via server-side REST call |
-| **Dev Tooling** | Git, Visual Studio Code, standalone Serverpod CLI `4.2.0` |
+| **Database** | PostgreSQL (embedded development configuration in `eventos_server/config/development.yaml`) |
+| **Workflow Checks** | Node.js + n8n workflow JSON exports (`n8n/`) |
+| **Optional AI** | Google Gemini (`gemini-3.1-flash-lite`) via server-side REST integration |
+| **CI** | GitHub Actions (`eventos_server` analyze & format on `main`; Serverpod Cloud deploy on `deploy`) |
 
-## Repository Structure
+---
 
-```text
-Eventos/
-├── .github/           # GitHub Actions workflows (server analyze, format, Cloud deploy)
-├── AGENTS.md          # Engineering rules, workflow, and backend policy invariants
-├── DEMO.md            # Policy-controlled recovery walkthrough
-├── OPERATIONS.md      # Organizer/staff dashboards and jury demonstration walkthrough
-├── pubspec.yaml       # Root Dart workspace linking client, server, and flutter packages
-├── eventos_server/    # Serverpod 4.2.0 backend, domain planner/policy, migrations, tests
-├── eventos_client/    # Generated Serverpod client protocol package
-├── eventos_flutter/   # Flutter frontend application, theme, client setup, widget tests
-└── n8n/               # Optional n8n workflow JSON exports and Node.js contract harnesses
-```
+## Prerequisites
 
-- [DEVELOPMENT.md](DEVELOPMENT.md) holds expanded Windows setup, runner, database, migration, and troubleshooting details.
+For Windows 11 development with **Visual Studio Code** and the **standalone Serverpod CLI**:
 
-## Prerequisites (Windows)
-
-- **OS:** Windows 11 (or compatible Windows environment)
-- **Git**
+- **Git** (with Git Credential Manager recommended)
 - **Flutter SDK** (`^3.44.4`) and **Dart SDK** (`^3.12.2`, bundled with Flutter)
-- **Serverpod CLI** (`4.2.0`, matching `eventos_server/pubspec.yaml`)
-- **Visual Studio Code** (with Flutter/Dart extensions recommended)
-- **Google Chrome** (for running the Flutter web frontend)
-- **Node.js** (optional, required for `n8n` offline contract checks)
+- **Serverpod CLI `4.2.0`** (must match `eventos_server/pubspec.yaml`)
+- **Visual Studio Code** (recommended primary IDE, with Dart & Flutter extensions)
+- **Google Chrome** (or another supported Flutter target such as `windows` or `web-server`)
+- **Node.js** *(only when running `n8n/` offline contract checks or integration harnesses)*
+- **Docker** *(only if you explicitly enable Docker services; local development uses Serverpod's embedded PostgreSQL by default)*
+
+Verify installed tools in PowerShell:
+
+```powershell
+git --version
+flutter --version
+dart --version
+serverpod version
+```
 
 *(Serverpod App Studio is optional and not required for this workflow.)*
 
-## Quick Start (Windows PowerShell)
+---
 
-1. **Resolve workspace dependencies** from the repository root (`D:\Coding\Eventos` in the examples below):
+## Installation & Local Setup
+
+VS Code and the standalone Serverpod CLI are the primary workflow. Run the backend and frontend in **two separate terminals** so you can view logs and restart each cleanly.
+
+1. **Clone the repository and enter the workspace root:**
 
    ```powershell
-   cd D:\Coding\Eventos
+   git clone https://github.com/gorgeousChampion/Eventos.git
+   cd Eventos
+   ```
+
+   *(If contributing from a fork, clone your fork instead—see [Contributing](#contributing).)*
+
+2. **Resolve workspace dependencies** from the repository root (`Eventos/`):
+
+   ```powershell
    flutter pub get --enforce-lockfile
    ```
 
-2. **Configure local Serverpod credentials:**
-   Create gitignored `eventos_server/config/passwords.yaml` with local development (and optional test) secrets before starting the server (`database`, `serviceSecret`, `emailSecretHashPepper`, `jwtHmacSha512PrivateKey`, `jwtRefreshTokenHashPepper`). Never commit or share this file.
+3. **Configure local Serverpod credentials:**
+   Create gitignored `eventos_server/config/passwords.yaml` with local `development:` and `test:` secrets before starting the server (see [Environment Configuration & Secrets](#environment-configuration--secrets)).
 
-3. **Start the standalone Serverpod backend** (with `--no-flutter` so you can run Flutter independently):
+4. **Start the database and Serverpod backend** (Terminal 1, from `eventos_server/`):
 
    ```powershell
-   cd D:\Coding\Eventos\eventos_server
+   cd eventos_server
    serverpod runner start --no-flutter
-   ```
-
-   Check or stop the background runner:
-
-   ```powershell
    serverpod runner status
-   serverpod runner stop
    ```
 
-4. **Launch the Flutter frontend independently** in Chrome:
+   The first startup initializes embedded PostgreSQL in `eventos_server/.serverpod/development/eventos_pgdata` on port `8090` and applies migrations. Pass `--no-flutter` so the runner does not auto-launch its companion `web-server` Flutter target. Use `serverpod runner attach` to inspect logs and `serverpod runner stop` to shut down cleanly. *(Alternatively, run `serverpod database start` followed by `dart run bin/main.dart --mode development` for direct server execution without runner IPC sockets.)*
+
+5. **Launch the Flutter application independently** (Terminal 2, from `eventos_flutter/`):
 
    ```powershell
-   cd D:\Coding\Eventos\eventos_flutter
+   cd eventos_flutter
    flutter run -d chrome -t lib/main.dart
    ```
 
-   - `lib/main.dart` is the normal interactive application entrypoint (`Desk`).
-   - `lib/driver.dart` enables `flutter_driver` for companion/automated driver sessions (`eventos_server/pubspec.yaml`).
+6. **Verify connectivity:**
+   The Flutter client reads [eventos_flutter/assets/config.json](eventos_flutter/assets/config.json) (`{"apiUrl": "http://localhost:8180"}`), or accepts `--dart-define=SERVER_URL=http://localhost:8180/`. In development mode, `ServerpodCloudEmailIdpConfig` logs email verification codes to the server console/runner log so you can register and sign in locally.
 
-## Local Services & Ports
+### Default Local Ports
 
-Configured in [eventos_server/config/development.yaml](eventos_server/config/development.yaml) and [eventos_flutter/assets/config.json](eventos_flutter/assets/config.json):
+Configured in [eventos_server/config/development.yaml](eventos_server/config/development.yaml):
 
-| Service | Local Address / Port | Notes |
-| --- | --- | --- |
-| **Serverpod API** | `http://localhost:8180` | Uses `8180` to avoid conflicts with services on `8080` |
-| **Serverpod Insights** | `http://localhost:8081` | Serverpod insights endpoint |
-| **Serverpod Web** | `http://localhost:8082` | Web server port |
-| **Embedded PostgreSQL** | `localhost:8090` | Database `eventos`, user `postgres` |
+| Service | Port | Notes |
+| --- | ---: | --- |
+| **API** | `8180` | Configured on `8180` to avoid port `8080` conflicts |
+| **Insights** | `8081` | Serverpod insights endpoint |
+| **Web** | `8082` | Static routes and optional built Flutter web bundle |
+| **PostgreSQL** | `8090` | Embedded local database `eventos` (`user: postgres`) |
 
-`eventos_flutter/lib/client.dart` reads the API URL from `eventos_flutter/assets/config.json` (`http://localhost:8180`) or `--dart-define=SERVER_URL=http://localhost:8180/`.
+For detailed migration steps, direct server startup, and setup troubleshooting, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
-## Testing & Validation
+---
 
-Run static analysis and unit/widget checks per package:
+## Environment Configuration & Secrets
+
+- **`eventos_server/config/passwords.yaml`:** Stores local Serverpod secrets outside Git (ignored by [.gitignore](.gitignore) and [eventos_server/.gitignore](eventos_server/.gitignore)).
+  - Include separate `development:` and `test:` sections with `database`, `serviceSecret`, `emailSecretHashPepper`, `jwtHmacSha512PrivateKey`, and `jwtRefreshTokenHashPepper`.
+  - Generate fresh local random values for your machine; never copy production credentials or commit `passwords.yaml` (or set equivalent `SERVERPOD_PASSWORD_<key>` environment variables).
+- **Optional Gemini credential:** Add `geminiApiKey` under `development:` in `passwords.yaml` (or set `SERVERPOD_PASSWORD_geminiApiKey`).
+- **Optional n8n environment variables:** `EVENTOS_N8N_URL`, `EVENTOS_OPERATIONS_URL`, and `EVENTOS_N8N_KEY` (server process only).
+
+**Never commit passwords, API keys, webhook tokens, `.env*` files, or `.serverpod/` database directories, and never place secrets inside `eventos_flutter/assets/` or client code.**
+
+---
+
+## Optional Integrations
+
+### Gemini Operational Advice
+
+- **Purpose:** Optionally interprets incident descriptions (`advise`) or ranks post-event snapshot findings and email tone (`prioritize`) using `gemini-3.1-flash-lite` ([eventos_server/lib/src/adviser.dart](eventos_server/lib/src/adviser.dart)).
+- **Configuration:** Enabled when `geminiApiKey` is configured in `session.passwords`.
+- **Server-side validation:** Requests enforce `responseMimeType: 'application/json'`, `additionalProperties: false`, and deterministic validation (`validateAdvice`, `validateReview`) checking exact activity indices, intervals, enumerated feasible slots, and known resources. Advice never alters state or grants authority on its own.
+- **Fallback:** If unconfigured, unreachable, or returning invalid JSON, Serverpod returns `'unavailable'` and organizers authorize recovery manually.
+
+### n8n Automation
+
+- **Role:** Receives optional best-effort policy/lifecycle events and relays external participant acknowledgments or conflict observations via `AcknowledgmentEndpoint` using scoped per-assignment tokens.
+- **Files:** Workflow exports (`n8n/eventos-recovery.json`, `n8n/eventos-operations.json`) and offline contract harnesses live under `n8n/`.
+- **Offline verification** (from `n8n/`):
+
+  ```powershell
+  node check.cjs
+  node check-operations.cjs
+  ```
+
+- **Authority & fallback:** n8n cannot approve constraints, set roles, override deadlines, or commit schedules. If n8n is offline, times out (`2s` policy / `10s` email), or returns mismatched correlation fields (`eventId`, `version`, `operationId`), Serverpod falls back to its local `Built-in` solver.
+
+---
+
+## Running Tests & Validation
+
+### Backend (`eventos_server/`)
 
 ```powershell
-# Backend static analysis and unit tests (excludes database integration tests)
-cd D:\Coding\Eventos\eventos_server
+cd eventos_server
 dart analyze --fatal-infos
-dart test -x integration
+dart test -x integration -r expanded
+```
 
-# Flutter static analysis and widget tests
-cd D:\Coding\Eventos\eventos_flutter
+- `-x integration` excludes database/server integration tests under `eventos_server/test/integration/` so fast unit tests run without starting PostgreSQL.
+- To run the full suite including integration tests (`dart test`), configure `test:` credentials in `passwords.yaml` so `serverpod_test` can spin up its embedded test database (`eventos_server/config/test.yaml`).
+
+### Flutter (`eventos_flutter/`)
+
+```powershell
+cd eventos_flutter
 flutter analyze
 flutter test
+```
 
-# n8n offline contract checks
-cd D:\Coding\Eventos\n8n
+### n8n Offline Harnesses (`n8n/`)
+
+```powershell
+cd n8n
 node check.cjs
 node check-operations.cjs
 ```
 
-*(Running full server integration tests under `eventos_server/test/integration/` requires a working database/test environment configured in `eventos_server/config/test.yaml` and `passwords.yaml`.)*
+### GitHub Actions CI Coverage
 
-## Configuration & Secrets
+Current workflows in `.github/workflows/` ([analyze.yml](.github/workflows/analyze.yml), [format.yml](.github/workflows/format.yml)) run `dart analyze --fatal-infos` and `dart format --set-exit-if-changed .` on **`eventos_server` only**. They do **not** currently run `eventos_flutter` analysis/tests, `eventos_server` tests, or `n8n` checks, so run all local checks above before opening a pull request.
 
-- Local Serverpod passwords live in gitignored `eventos_server/config/passwords.yaml` (or `SERVERPOD_PASSWORD_*` environment variables).
-- Optional Gemini (`geminiApiKey` in `passwords.yaml` or `SERVERPOD_PASSWORD_geminiApiKey`) and n8n settings (`EVENTOS_N8N_URL`, `EVENTOS_OPERATIONS_URL`, `EVENTOS_N8N_KEY`) must stay **server-side only**.
-- Never place API keys, webhook secrets, or tokens in `eventos_flutter/assets/` or client code, and never commit `passwords.yaml`, `.env*`, or `.serverpod/` directories.
-- Core scheduling, incident handling, and recovery workflows continue working when Gemini and n8n are unconfigured or unreachable.
+---
 
-## Optional Integrations
+## Repository Documentation
 
-- **Gemini Flash-Lite:** When `geminiApiKey` is configured on the server, organizers can request advisory incident analysis (`advise`) or report prioritization (`prioritize`). Serverpod validates every field against deterministic rules before presenting or applying a suggestion; model output never grants authority.
-- **n8n Automation:** Serverpod remains authoritative for authentication, roles, revision checks, scheduling constraints, and commits. When configured, n8n receives best-effort lifecycle/policy events and may relay external participant acknowledgments or conflict observations via `AcknowledgmentEndpoint` using scoped per-assignment tokens. See [n8n/README.md](n8n/README.md) for payload contracts and offline harness details.
+| Document | Purpose |
+| --- | --- |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | Detailed Windows setup, database/migrations, code generation, runner logs, and troubleshooting |
+| [AGENTS.md](AGENTS.md) | Engineering workflow, validation checklist, and backend security/policy invariants |
+| [DEMO.md](DEMO.md) | End-to-end policy-controlled recovery walkthrough (approval, denial, delegation, deadlines) |
+| [OPERATIONS.md](OPERATIONS.md) | Organizer and staff dashboards, task prerequisites, incidents, AI advice, and reporting walkthrough |
+| [eventos_server/README.md](eventos_server/README.md) | Backend endpoints, domain modules, auth, credentials, and server tests |
+| [eventos_flutter/README.md](eventos_flutter/README.md) | Frontend architecture, entrypoints, API configuration, and widget tests |
+| [eventos_client/README.md](eventos_client/README.md) | Generated Serverpod protocol client usage and regeneration workflow |
+| [n8n/README.md](n8n/README.md) | Optional n8n webhook contracts, Resend email setup, and offline harness guide |
+| [.github/README.md](.github/README.md) | Summary of GitHub Actions workflows and local pre-PR verification gaps |
 
-## Documentation
+---
 
-- [AGENTS.md](AGENTS.md) — Engineering workflow, validation checklist, and backend policy invariants
-- [DEMO.md](DEMO.md) — Policy-controlled recovery walkthrough
-- [OPERATIONS.md](OPERATIONS.md) — Organizer/staff dashboards and jury demonstration
-- [DEVELOPMENT.md](DEVELOPMENT.md) — Detailed Windows setup, migration, and developer guide
-- [eventos_server/README.md](eventos_server/README.md) — Serverpod backend package notes
-- [eventos_flutter/README.md](eventos_flutter/README.md) — Flutter frontend package notes
-- [eventos_client/README.md](eventos_client/README.md) — Generated client package notes
-- [n8n/README.md](n8n/README.md) — Optional workflow setup and contract verification
+## Contributing
 
-## Troubleshooting
+1. Fork `https://github.com/gorgeousChampion/Eventos` on GitHub and clone your fork.
+2. Add the original repository as `upstream`, fetch it, and branch from `upstream/main`:
 
-- **Missing Serverpod passwords:** If startup reports `Missing password for "database"`, verify `eventos_server/config/passwords.yaml` exists and defines `database`, `serviceSecret`, `emailSecretHashPepper`, `jwtHmacSha512PrivateKey`, and `jwtRefreshTokenHashPepper` under `development:`. Do **not** delete existing `.serverpod/` data if a database was already initialized with another password.
-- **Port conflicts (`8180`, `8081`, `8082`, `8090`):** Check if an existing Serverpod runner (`serverpod runner status`) or another local service is listening on those ports before starting a new instance.
-- **Dependency resolution failures:** Run `flutter pub get --enforce-lockfile` from the repository root (`D:\Coding\Eventos`), not only inside a subpackage, because workspace resolution is defined in root `pubspec.yaml`.
-- **Flutter API connection errors:** Confirm the Serverpod backend is running on port `8180` and `eventos_flutter/assets/config.json` (or `--dart-define=SERVER_URL=...`) points to `http://localhost:8180`.
-- **Serverpod runner startup failures:** Inspect `eventos_server/.dart_tool/serverpod/runner.log` for analyzer, migration, or database startup errors, and verify `serverpod version` matches `4.2.0`.
-- **Optional Gemini or n8n unavailable:** The UI reports `unavailable` for AI actions or falls back to local recovery (`Built-in` engine) when n8n is unreachable; core scheduling and manual authorization continue normally.
+   ```powershell
+   git remote add upstream https://github.com/gorgeousChampion/Eventos.git
+   git fetch upstream
+   git switch -c feature/your-change upstream/main
+   ```
+
+3. Make focused changes following [AGENTS.md](AGENTS.md).
+4. Run the relevant local checks (`dart analyze --fatal-infos`, `dart format`, `dart test -x integration`, `flutter analyze`, `flutter test`, `node check.cjs`, `node check-operations.cjs`).
+5. Commit with a clear message, push to your fork (`origin`), and open a Pull Request targeting `gorgeousChampion/Eventos` (`main`).
+
+### Pull Request Checklist
+
+- [ ] PR is focused on a single clear change and targets `gorgeousChampion/Eventos:main`.
+- [ ] No credentials (`passwords.yaml`, `.env*`, API keys) or `.serverpod/` database files are staged.
+- [ ] Generated files were updated only via `serverpod generate` when endpoints or `.spy.yaml` models changed.
+- [ ] Backend authorization, role, revision, deadline, and transaction invariants remain enforced in `eventos_server`.
+- [ ] Relevant tests/checks pass and are listed in the PR description alongside any documentation updates.
+
+---
+
+## License
+
+No `LICENSE` file or repository license metadata is currently provided in this repository. Consequently, reuse, modification, and redistribution permissions have not been granted by the repository owners.
+
+---
+
+## Security
+
+- **Server-side enforcement:** Keep authentication, ownership, roles, revisions, deadlines, and policy checks inside `eventos_server` PostgreSQL transactions—never bypass them via Flutter or n8n changes.
+- **Secrets & tokens:** Never expose `passwords.yaml`, API keys, webhook keys (`X-Eventos-Key`), or per-assignment capability tokens in logs, screenshots, client assets, or commits.
+- **Reporting issues:** No dedicated `SECURITY.md` or security contact email is configured in this repository; report suspected vulnerabilities privately to the repository maintainers directly rather than opening a public issue.
+
+---
+
+## Acknowledgments & Project Status
+
+EVENTOS is an active collaborative hackathon project built with [Flutter](https://flutter.dev), [Dart](https://dart.dev), [Serverpod](https://serverpod.dev), [PostgreSQL](https://www.postgresql.org), optional [n8n](https://n8n.io) workflows, and optional [Google Gemini](https://ai.google.dev) structured output support.
