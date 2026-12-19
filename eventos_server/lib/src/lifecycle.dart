@@ -18,6 +18,13 @@ String clientCopy(Recovery plan) {
     end,
     isUtc: true,
   ).toIso8601String();
+  final editorial = plan.state['performance']?['editorial'];
+  if (editorial?['version'] == plan.version &&
+      editorial?['style'] == 'considerate') {
+    return 'Thank you for your flexibility. The organizer has approved revision ${plan.version}. '
+        'Please plan for an updated finish at $date. No reply is required. '
+        'If this affects your arrangements, please contact the organizer.';
+  }
   return 'The organizer has approved a revised schedule (revision ${plan.state["official"]}). '
       'The updated planned finish is $date. No action is required from you. '
       'Please contact the organizer if this affects your arrangements.';

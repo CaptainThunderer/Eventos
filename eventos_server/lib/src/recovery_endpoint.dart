@@ -93,6 +93,19 @@ Future<String> _update(
   final out = <Data>[];
   final operations = <Data>[];
   Data? suggestion;
+  if (action == 'prioritize') {
+    final snapshot = await RecoveryEvent.db.findById(session, id);
+    if (snapshot == null || snapshot.owner != user) return 'denied';
+    final old = Recovery(jsonDecode(snapshot.data));
+    if (old.version != version || old.state['performance']?['at'] != value) {
+      return 'stale';
+    }
+    suggestion = await interpret(
+      reviewEvidence(old.state['performance']),
+      review: true,
+    );
+    if (suggestion == null) return 'unavailable';
+  }
   if (action == 'advise') {
     final snapshot = await RecoveryEvent.db.findById(session, id);
     if (snapshot == null || snapshot.owner != user) return 'denied';
@@ -264,11 +277,22 @@ Future<String> _update(
             }
             plan.state['clientEmail'] = detail.isEmpty ? null : detail;
             plan.record('communication_preference', now, detail: user);
+          case 'prioritize':
+            if (plan.state['performance']?['at'] != value) {
+              return refuse('stale');
+            }
+            plan.state['performance']['editorial'] = {
+              ...suggestion!,
+              'version': version,
+            };
+            plan.record('report_prioritized', now, detail: user);
           case 'email':
             if (!operationsEnabled) return 'unavailable';
+            final preview = objectInput(detail);
             if (plan.phase != 'committed' ||
                 plan.state['clientEmail'] == null ||
-                detail != plan.state['clientEmail']) {
+                preview?['recipient'] != plan.state['clientEmail'] ||
+                preview?['text'] != clientCopy(plan)) {
               return refuse('invalid');
             }
             final mail = plan.state['communications'] as List;

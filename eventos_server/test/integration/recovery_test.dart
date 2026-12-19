@@ -101,10 +101,18 @@ void main() {
         if (Platform.environment['EVENTOS_N8N_KEY'] == 'local-check') {
           expect(report['tasks'][1]['notice'], contains('Ready'));
           expect(report['performance']['review'], 'follow_up');
-          await act(owner, 'email', 1, 0, 'client@example.invalid');
-          expect((await read())['communications'].single['status'], 'failed');
+          final preview = jsonEncode({
+            'recipient': 'client@example.invalid',
+            'text': report['clientCopy'],
+          });
           expect(
             await act(owner, 'email', 1, 0, 'client@example.invalid'),
+            'invalid',
+          );
+          await act(owner, 'email', 1, 0, preview);
+          expect((await read())['communications'].single['status'], 'failed');
+          expect(
+            await act(owner, 'email', 1, 0, preview),
             'duplicate',
           );
         }

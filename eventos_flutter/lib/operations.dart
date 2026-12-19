@@ -606,7 +606,10 @@ extension _Operations on _DeskState {
                 await send(
                   'email',
                   version: d['version'],
-                  detail: d['clientEmail'],
+                  detail: jsonEncode({
+                    'recipient': d['clientEmail'],
+                    'text': d['clientCopy'],
+                  }),
                 );
               }
             }),
@@ -628,6 +631,35 @@ extension _Operations on _DeskState {
           r == null ? 'Generate report' : 'Refresh report',
           () => send('performance', version: d['version']),
         ),
+        if (d['aiEnabled'] == true && r != null)
+          TextButton(
+            onPressed: busy
+                ? null
+                : () async {
+                    if (await prompt(
+                              'Prioritize this report?',
+                              'Share aggregate counts and standard recommendations with the configured AI. It can prioritize a finding and select an email style. Nothing will be sent to clients.',
+                              '',
+                              'Prioritize',
+                            ) !=
+                            null &&
+                        mounted) {
+                      await send(
+                        'prioritize',
+                        version: d['version'],
+                        value: r['at'],
+                      );
+                    }
+                  },
+            child: const Text('Prioritize with AI'),
+          ),
+        if (r?['editorial'] != null) ...[
+          gap,
+          label('AI-selected focus'),
+          Text(r!['editorial']['finding']),
+          if (r['editorial']['priority'] != null)
+            Text('Recommendation · ${r["editorial"]["priority"]}'),
+        ],
       ], tint: lavender),
       if (r != null) ...[
         panel([

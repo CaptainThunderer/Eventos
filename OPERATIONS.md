@@ -39,6 +39,8 @@ The [OpenAI structured output](https://developers.openai.com/api/docs/guides/str
 
 See [workflow setup](n8n/README.md) for both exports. The local harness runs the exported decision code and simulated provider outcomes. It is not a live n8n installation.
 
+After generating a snapshot, **Prioritize with AI** optionally ranks an observed finding and a recommendation using aggregate data only. Serverpod rejects unknown fields, invalid choices and recommendations absent from the snapshot. The model can choose a brief or considerate style for the organizer's client update. The server renders the actual email from approved facts. If the recipient or rendered text changes after preview, the organizer must review it again.
+
 ## Cloud readiness
 
 The repository includes a separate deployment workflow on the deploy branch or manual dispatch. Main runs Analyze and Format only. Deployment requires a provisioned Serverpod Cloud project, its matching eventos_server/scloud.yaml with build and generation hooks, and the SERVERPOD_CLOUD_TOKEN repository secret. Configure the provider settings in the hosted environment and update n8n callback URLs to the hosted API. Verify authentication, database migrations, webhook reachability, sender configuration and a test event before using the hosted service. No Cloud project or live provider was configured for this milestone.
