@@ -1,11 +1,4 @@
-import 'dart:io';
 import 'recovery.dart';
-import 'workflow.dart';
-
-bool get operationsEnabled => [
-  'EVENTOS_OPERATIONS_URL',
-  'EVENTOS_N8N_KEY',
-].every((key) => Platform.environment[key]?.isNotEmpty == true);
 
 /// Only explicitly approved, server-rendered public facts can enter this payload.
 String clientCopy(Recovery plan) {
@@ -133,15 +126,12 @@ String expectedAction(Data event) => switch (event['kind']) {
 
 Future<String> orchestrate(
   Data event, {
-  Future<String?> Function(Data)? send,
+  required Future<String?> Function(Data) send,
 }) async {
-  if (send == null && !operationsEnabled) return 'not configured';
   final expected = expectedAction(event);
   if (expected == 'invalid') return 'failed';
   for (var i = 0; i < 2; i++) {
-    final answer = await (send != null
-        ? send(event)
-        : dispatch(event, url: Platform.environment['EVENTOS_OPERATIONS_URL']));
+    final answer = await send(event);
     if (answer == expected) return expected;
     if (answer != null) break;
   }

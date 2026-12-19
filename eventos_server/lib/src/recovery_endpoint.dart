@@ -305,6 +305,8 @@ Future<String> _update(
 }) async {
   final out = <Data>[];
   final operations = <Data>[];
+  final hooks = WorkflowHooks.fromPasswords((name) => session.passwords[name]);
+  final operationsEnabled = hooks.operationsEnabled;
   final apiKey = session.passwords['geminiApiKey'];
   final aiState = geminiStatus(apiKey);
   final aiEnabled = ['Verified', 'Unverified'].contains(aiState);
@@ -691,7 +693,7 @@ Future<String> _update(
       final constraint = plan.events.lastWhere(
         (e) => e['kind'] == 'authorized_constraint',
       );
-      final decision = await dispatch({
+      final decision = await hooks.recovery({
         'eventId': id,
         'version': version,
         'kind': 'authorized_constraint',
@@ -699,7 +701,7 @@ Future<String> _update(
       });
       final directed = decision == 'replan';
       plan.state['engine'] = directed ? 'n8n' : 'Built-in';
-      if (!directed && Platform.environment.containsKey('EVENTOS_N8N_URL')) {
+      if (!directed && hooks.recoveryEnabled) {
         plan.record(
           'workflow_fallback',
           _now(),
@@ -778,7 +780,7 @@ Future<String> _update(
     });
   });
   for (final event in operations) {
-    final outcome = await orchestrate(event);
+    final outcome = await orchestrate(event, send: hooks.operation);
     await session.db.transaction((tx) async {
       final row = await RecoveryEvent.db.findById(
         session,
@@ -821,11 +823,11 @@ Future<String> _update(
   await Future.wait(
     out.map((event) async {
       if (event['kind'] != 'notify') {
-        unawaited(dispatch(event));
+        unawaited(hooks.recovery(event));
         return;
       }
-      if (!Platform.environment.containsKey('EVENTOS_N8N_URL')) return;
-      final result = await dispatch(event);
+      if (!hooks.recoveryEnabled) return;
+      final result = await hooks.recovery(event);
       if (result != 'queued') {
         await _update(
           session,
