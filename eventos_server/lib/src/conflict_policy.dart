@@ -85,8 +85,9 @@ extension ConflictPolicy on Recovery {
     }
     if (input is! Data ||
         input['slot'] is! int ||
-        !['proposal', 'official'].contains(input['target']))
+        !['proposal', 'official'].contains(input['target'])) {
       return 'invalid';
+    }
     final slot = proposal ? p['offer'] : p['live'];
     if (input['target'] != (proposal ? 'proposal' : 'official') ||
         input['slot'] != slot) {
