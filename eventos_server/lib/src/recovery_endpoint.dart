@@ -258,7 +258,8 @@ Future<String> _update(
   final out = <Data>[];
   final operations = <Data>[];
   final apiKey = session.passwords['geminiApiKey'];
-  final aiEnabled = apiKey?.trim().isNotEmpty == true;
+  final aiState = geminiStatus(apiKey);
+  final aiEnabled = ['Verified', 'Unverified'].contains(aiState);
   Data? suggestion;
   if (action == 'join' &&
       user != null &&
@@ -269,6 +270,7 @@ Future<String> _update(
     final snapshot = await RecoveryEvent.db.findById(session, id);
     if (snapshot == null || snapshot.owner != user) return 'denied';
     final old = Recovery(jsonDecode(snapshot.data));
+    if (old.finished) return 'denied';
     if (old.version != version || old.state['performance']?['at'] != value) {
       return 'stale';
     }
@@ -283,6 +285,7 @@ Future<String> _update(
     final snapshot = await RecoveryEvent.db.findById(session, id);
     if (snapshot == null || snapshot.owner != user) return 'denied';
     final old = Recovery(jsonDecode(snapshot.data));
+    if (old.finished) return 'denied';
     if (value < 1 ||
         value > old.incidents.length ||
         old.version != version ||
@@ -680,6 +683,7 @@ Future<String> _update(
         'applicants': plan.applicants,
         'organization': plan.state['organization'] ?? 'Personal',
         'aiEnabled': aiEnabled,
+        'geminiStatus': geminiStatus(apiKey),
         'operationsEnabled': operationsEnabled,
         'clientCopy': plan.phase == 'committed' ? clientCopy(plan) : null,
       },

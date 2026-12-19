@@ -75,6 +75,8 @@ extension _Workspace on _DeskState {
           (e) => group == 'All organizations' || group == e['organization'],
         )
         .toList();
+    final owned = rows.where((e) => e['owner']).toList();
+    final current = owned.where((e) => e['status'] != 'Completed');
     final visible = rows
         .where(
           (e) =>
@@ -86,7 +88,7 @@ extension _Workspace on _DeskState {
     return [
       Row(
         children: [
-          const Expanded(child: Text('EVENT HISTORY', style: title)),
+          const Expanded(child: Masthead('Event history')),
           IconButton(
             onPressed: loadEvents,
             tooltip: 'Refresh events',
@@ -135,6 +137,54 @@ extension _Workspace on _DeskState {
         ],
       ),
       gap,
+      if (owned.isNotEmpty)
+        panel([
+          label('Organization overview'),
+          gap,
+          Wrap(
+            spacing: 24,
+            runSpacing: 10,
+            children: [
+              for (final metric in {
+                'Open incidents': current.fold<int>(
+                  0,
+                  (n, e) => n + (e['open'] as int),
+                ),
+                'Assigned seats': current.fold<int>(
+                  0,
+                  (n, e) =>
+                      n +
+                      (e['staff'] as List).where((p) => p['claimed']).length,
+                ),
+                'Reports': owned.where((e) => e['reported']).length,
+                'Tasks completed': owned.fold<int>(
+                  0,
+                  (n, e) => n + (e['completed'] as int),
+                ),
+              }.entries)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${metric.value}', style: title),
+                    Text(metric.key, style: mono),
+                  ],
+                ),
+            ],
+          ),
+          if (current.isNotEmpty)
+            ExpansionTile(
+              title: const Text('Current assignments'),
+              children: [
+                for (final e in current)
+                  for (final p in e['staff'])
+                    if (p['claimed'])
+                      ListTile(
+                        title: Text(p['name']),
+                        subtitle: Text('${p['role']} · ${e['name']}'),
+                      ),
+              ],
+            ),
+        ], tint: wash),
       if (rows.isNotEmpty)
         Text(
           'Independent room schedules. Check shared staff and equipment across events manually.',

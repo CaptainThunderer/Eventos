@@ -588,7 +588,7 @@ class _DeskState extends State<Desk> {
           color: muted,
         ),
         gap,
-        Text(d['name'], style: title),
+        Masthead(d['name'], urgent: d['problem'] != null),
         Text(
           d['official'] == 0
               ? 'Original schedule'
@@ -624,6 +624,31 @@ class _DeskState extends State<Desk> {
               ),
           ],
           const Text('Review protection or validate another start in Tasks.'),
+        ]),
+      if (d['tasks'] != null)
+        panel([
+          label('Room timeline'),
+          gap,
+          for (final t in ([
+            ...d['tasks'],
+          ]..sort((a, b) => a['planned'].compareTo(b['planned'])))) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  TimeOfDay.fromDateTime(
+                    DateTime.fromMillisecondsSinceEpoch(t['planned']),
+                  ).format(context),
+                  style: mono,
+                ),
+                const SizedBox(width: 14),
+                Expanded(child: Text('${t['title']} · ${t['staffName']}')),
+                if (people[t['index']]['disrupted'])
+                  const Icon(Icons.warning_amber, color: alert),
+              ],
+            ),
+            const Divider(),
+          ],
         ]),
       for (final r in reports.reversed) requestPanel(d, r, slot),
       if (owner)

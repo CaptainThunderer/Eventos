@@ -18,6 +18,23 @@ Future<void> main() async {
   if (result == null) {
     throw StateError('No validated Gemini candidate');
   }
+  final review = await interpret(
+    {
+      'completed': 2,
+      'activities': 2,
+      'unresolved': 0,
+      'late': 1,
+      'delay': 5,
+      'failures': 0,
+      'openIssues': 0,
+      'changes': 1,
+      'recommendations': ['Add buffer time between bookings.'],
+    },
+    apiKey: key,
+    review: true,
+  );
+  if (review == null) throw StateError('No validated post-event review');
+  stdout.writeln('Validated grounded post-event review.');
   stdout.writeln(
     '$geminiModel returned a validated slot ${result["candidate"]}.',
   );

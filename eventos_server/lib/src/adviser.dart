@@ -181,12 +181,23 @@ Data? geminiResult(dynamic body, Data facts, {bool review = false}) {
   }
 }
 
+// Do not keep submitting a credential rejected by the provider.
+bool _rejected = false;
+bool _validated = false;
+String geminiStatus(String? key) => key == null || key.trim().isEmpty
+    ? 'Not configured'
+    : _rejected
+    ? 'Credential rejected'
+    : _validated
+    ? 'Verified'
+    : 'Unverified';
+
 Future<Data?> interpret(
   Data facts, {
   required String? apiKey,
   bool review = false,
 }) async {
-  if (apiKey == null || apiKey.trim().isEmpty) return null;
+  if (_rejected || apiKey == null || apiKey.trim().isEmpty) return null;
   final http = HttpClient();
   Future<Data?> call() async {
     for (var i = 0; i < 2; i++) {
@@ -202,11 +213,20 @@ Future<Data?> interpret(
       req.add(utf8.encode(jsonEncode(geminiRequest(facts, review: review))));
       final response = await req.close();
       if (response.statusCode == 200) {
-        return geminiResult(
+        final parsed = geminiResult(
           jsonDecode(await utf8.decoder.bind(response).join()),
           facts,
           review: review,
         );
+        if (parsed != null) _validated = true;
+        return parsed;
+      }
+      if ([400, 401, 403].contains(response.statusCode)) {
+        final body = await utf8.decoder.bind(response).join();
+        if (response.statusCode == 401 || body.contains('API_KEY_INVALID')) {
+          _rejected = true;
+        }
+        return null;
       }
       await response.drain<void>();
       if (i != 0 || (response.statusCode != 429 && response.statusCode < 500)) {

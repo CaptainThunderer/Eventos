@@ -696,6 +696,10 @@ extension _Operations on _DeskState {
         ]),
       panel([
         label('Event review'),
+        if (r?['editorial'] == null)
+          Text(
+            'Report calculated from event records. Gemini · ${d["geminiStatus"] ?? "Unavailable"}.',
+          ),
         gap,
         Text(
           r == null ? 'Operational report' : 'Snapshot · ${time(r["at"])}',
@@ -856,7 +860,7 @@ extension _Operations on _DeskState {
         panel([
           label('Event #$id    /    ${owner ? "Organizer" : "Staff"}'),
           gap,
-          Text(d['name'], style: title),
+          Masthead(d['name'], urgent: alerts > 0),
           gap,
           Text(
             '$done of ${tasks.length} tasks complete    ·    ${d['official'] == 0 ? 'Original schedule' : 'Official revision ${d["official"]}'}',
@@ -913,7 +917,13 @@ extension _Operations on _DeskState {
       if (section == 0) ...[
         if (alerts > 0 || d['phase'] == 'open' || d['phase'] == 'draft')
           panel([
-            label('Needs attention', color: alert),
+            const Masthead('Needs attention', urgent: true),
+            gap,
+            if (issues.isNotEmpty && issues.first['outcome'] == 'review')
+              Text(
+                'Top priority  /  ${issues.first['subject'] ?? issues.first['kind']}  ·  ${issues.first['score'] ?? ''}',
+                style: mono,
+              ),
             Text('$alerts open reviews · Recovery ${d["phase"]}'),
             TextButton(
               onPressed: () => switchSection(
@@ -966,8 +976,35 @@ extension _Operations on _DeskState {
                 },
               ),
             gap,
-            for (final (i, p) in (d['people'] as List).indexed)
-              Text('${p["name"]}   ·   ${d["workload"][i]} min assigned'),
+            Table(
+              columnWidths: const {
+                0: FlexColumnWidth(3),
+                1: FlexColumnWidth(3),
+                2: FlexColumnWidth(2),
+              },
+              border: const TableBorder(
+                horizontalInside: BorderSide(color: muted),
+              ),
+              children: [
+                for (final (i, p) in (d['people'] as List).indexed)
+                  TableRow(
+                    children: [
+                      for (final text in [
+                        p['name'],
+                        p['inactive'] == true ? 'Inactive' : p['role'],
+                        '${d["workload"][i]} min',
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 9,
+                            horizontal: 3,
+                          ),
+                          child: Text(text),
+                        ),
+                    ],
+                  ),
+              ],
+            ),
             gap,
             TextButton(
               onPressed: () => switchSection(1),
@@ -977,6 +1014,41 @@ extension _Operations on _DeskState {
       ] else if (section == 1)
         ...event(d)
       else if (section == 2) ...[
+        if (owner && d['incidentPolicy'] != null)
+          panel([
+            label('Incident reporting'),
+            Text(
+              'Gemini · ${d['geminiStatus'] ?? 'Unavailable'}. Priority and scheduling use event rules.',
+            ),
+            TextButton(
+              onPressed: () async {
+                final input = await prompt(
+                  'Time between reports',
+                  'Each staff member can submit one new incident in this interval. Task updates and approvals are unaffected.',
+                  'Seconds (1–3600)',
+                  'Save',
+                  initial: d['incidentPolicy']['cooldown'].toString(),
+                );
+                if (input == null || !mounted) return;
+                final seconds = int.tryParse(input);
+                if (seconds == null || seconds < 1 || seconds > 3600) {
+                  message('Choose 1–3600 seconds.');
+                  return;
+                }
+                await send(
+                  'incidentPolicy',
+                  version: d['version'],
+                  detail: jsonEncode({
+                    ...d['incidentPolicy'],
+                    'cooldown': seconds,
+                  }),
+                );
+              },
+              child: Text(
+                'Report interval · ${d["incidentPolicy"]["cooldown"]} seconds',
+              ),
+            ),
+          ]),
         if (issues.isEmpty && d['reports'].isEmpty)
           panel([
             label('No open issues'),

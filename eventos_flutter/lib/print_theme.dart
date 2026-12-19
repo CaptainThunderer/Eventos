@@ -216,3 +216,32 @@ class _Press extends CustomPainter {
   @override
   bool shouldRepaint(_Press oldDelegate) => false;
 }
+
+/// Section mastheads keep the ink texture outside the text column.
+class Masthead extends StatelessWidget {
+  const Masthead(this.text, {super.key, this.urgent = false});
+  final String text;
+  final bool urgent;
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: urgent ? alert : ink,
+    child: Row(
+      children: [
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Text(
+              text.toUpperCase(),
+              style: title.copyWith(color: paper, fontSize: 30),
+            ),
+          ),
+        ),
+        const SizedBox(
+          width: 78,
+          height: 64,
+          child: RepaintBoundary(child: CustomPaint(painter: _Press())),
+        ),
+      ],
+    ),
+  );
+}
