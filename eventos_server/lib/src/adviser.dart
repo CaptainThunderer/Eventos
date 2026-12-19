@@ -209,8 +209,9 @@ Future<Data?> interpret(
         );
       }
       await response.drain<void>();
-      if (i != 0 || (response.statusCode != 429 && response.statusCode < 500))
+      if (i != 0 || (response.statusCode != 429 && response.statusCode < 500)) {
         break;
+      }
       await Future<void>.delayed(const Duration(milliseconds: 500));
     }
     return null;
