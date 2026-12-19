@@ -1,0 +1,535 @@
+{
+  "name": "EVENTOS | Policy-controlled recovery",
+  "nodes": [
+    {
+      "name": "eventos-recovery",
+      "id": "eventos-0",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "eventos-recovery",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson",
+        "options": {}
+      }
+    },
+    {
+      "name": "Recovery decision",
+      "id": "eventos-1",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 21,
+        "output": "={{ [\"proposal_accepted\",\"authorized_constraint\",\"review_required\",\"organizer_approval\",\"organizer_denial\",\"invalid_request\",\"unauthorized_stakeholder\",\"duplicate_conflict\",\"stale_response\",\"replanning_infeasible\",\"notification_failure\",\"review_timeout\",\"workflow_fallback\",\"maximum_recovery_attempts_reached\",\"manual_escalation\",\"human_intervention_required\",\"acknowledgment_timeout\",\"replanning_required\",\"notify\",\"committed\",\"other\"].includes($json.body.kind) ? [\"proposal_accepted\",\"authorized_constraint\",\"review_required\",\"organizer_approval\",\"organizer_denial\",\"invalid_request\",\"unauthorized_stakeholder\",\"duplicate_conflict\",\"stale_response\",\"replanning_infeasible\",\"notification_failure\",\"review_timeout\",\"workflow_fallback\",\"maximum_recovery_attempts_reached\",\"manual_escalation\",\"human_intervention_required\",\"acknowledgment_timeout\",\"replanning_required\",\"notify\",\"committed\",\"other\"].indexOf($json.body.kind) : 20 }}"
+      }
+    },
+    {
+      "name": "proposal accepted",
+      "id": "decision-0",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -800
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'acknowledge'}}];"
+      }
+    },
+    {
+      "name": "authorized constraint",
+      "id": "decision-1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -640
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'replan'}}];"
+      }
+    },
+    {
+      "name": "review required",
+      "id": "decision-2",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -480
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'notify_organizer'}}];"
+      }
+    },
+    {
+      "name": "organizer approval",
+      "id": "decision-3",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -320
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'notify_approval'}}];"
+      }
+    },
+    {
+      "name": "organizer denial",
+      "id": "decision-4",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -160
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'retain_schedule'}}];"
+      }
+    },
+    {
+      "name": "invalid request",
+      "id": "decision-5",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'reject_invalid'}}];"
+      }
+    },
+    {
+      "name": "unauthorized stakeholder",
+      "id": "decision-6",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'reject_unauthorized'}}];"
+      }
+    },
+    {
+      "name": "duplicate conflict",
+      "id": "decision-7",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        320
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'ignore_duplicate'}}];"
+      }
+    },
+    {
+      "name": "stale response",
+      "id": "decision-8",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        480
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'ignore_stale'}}];"
+      }
+    },
+    {
+      "name": "replanning infeasible",
+      "id": "decision-9",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        640
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'request_intervention'}}];"
+      }
+    },
+    {
+      "name": "notification failure",
+      "id": "decision-10",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        800
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'review_delivery'}}];"
+      }
+    },
+    {
+      "name": "review timeout",
+      "id": "decision-11",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        960
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'escalate_review'}}];"
+      }
+    },
+    {
+      "name": "workflow fallback",
+      "id": "decision-12",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        1120
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'local_recovery'}}];"
+      }
+    },
+    {
+      "name": "maximum recovery attempts reached",
+      "id": "decision-13",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        1280
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'stop'}}];"
+      }
+    },
+    {
+      "name": "manual escalation",
+      "id": "decision-14",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        1440
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'alert_organizer'}}];"
+      }
+    },
+    {
+      "name": "human intervention required",
+      "id": "decision-15",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        1600
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'escalate'}}];"
+      }
+    },
+    {
+      "name": "acknowledgment timeout",
+      "id": "decision-16",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        1760
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'review_timeout'}}];"
+      }
+    },
+    {
+      "name": "replanning required",
+      "id": "decision-17",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        1920
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'track_recovery'}}];"
+      }
+    },
+    {
+      "name": "notify",
+      "id": "decision-18",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        2080
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'queued'}}];"
+      }
+    },
+    {
+      "name": "committed",
+      "id": "decision-19",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        2240
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'publish'}}];"
+      }
+    },
+    {
+      "name": "other",
+      "id": "decision-20",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        2400
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, index, reportId} = $input.first().json.body;\nreturn [{json: {eventId, version, index, reportId, action: 'record'}}];"
+      }
+    },
+    {
+      "name": "eventos-response",
+      "id": "eventos-12",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        2700
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "eventos-response",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson",
+        "options": {}
+      }
+    },
+    {
+      "name": "Send stakeholder decision to Serverpod",
+      "id": "eventos-13",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        360,
+        2700
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8180/acknowledgment/respond",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ eventId: $json.body.eventId, version: $json.body.version, index: $json.body.index, token: $json.body.token, action: $json.body.action === \"report\" ? \"report:\" + JSON.stringify($json.body.report) : $json.body.action }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "eventos-recovery": {
+      "main": [
+        [
+          {
+            "node": "Recovery decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recovery decision": {
+      "main": [
+        [
+          {
+            "node": "proposal accepted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "authorized constraint",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "review required",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "organizer approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "organizer denial",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "invalid request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "unauthorized stakeholder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "duplicate conflict",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "stale response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "replanning infeasible",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "notification failure",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "review timeout",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "workflow fallback",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "maximum recovery attempts reached",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "manual escalation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "human intervention required",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "acknowledgment timeout",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "replanning required",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "notify",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "committed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "other",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "eventos-response": {
+      "main": [
+        [
+          {
+            "node": "Send stakeholder decision to Serverpod",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  }
+}

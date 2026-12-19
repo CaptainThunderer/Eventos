@@ -1,0 +1,10 @@
+class: RecoveryEvent
+serverOnly: true
+table: recovery_event
+fields:
+  owner: String
+  data: String
+  expires: DateTime?
+indexes:
+  recovery_expiry:
+    fields: expires
