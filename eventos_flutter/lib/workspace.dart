@@ -499,10 +499,10 @@ extension _Workspace on _DeskState {
     gap,
     Text(time(d['start']), style: mono),
     gap,
-    for (final t in d['tasks'] ?? [])
+    for (final t in d['activities'] ?? d['tasks'] ?? [])
       if (d['owner'] || t['assigned']) ...[
         Text(
-          '${when(d, d['people'][t['index']]['live'])}   ${t['status']}',
+          '${t['start'] != null ? time(t['start']) : when(d, d['people'][t['index']]['live'])}   ${t['status']}',
           style: mono,
         ),
         Text('${t['title']}  /  ${t['staffName']}'),
@@ -575,8 +575,12 @@ extension _Workspace on _DeskState {
                     const Divider(color: paper),
                     gap,
                     for (final (i, item) in [
-                      d['owner'] ? 'Tasks' : 'My tasks',
-                      'Timeline',
+                      d['activities'] != null
+                          ? 'Activities'
+                          : d['owner']
+                          ? 'Tasks'
+                          : 'My tasks',
+                      d['activities'] != null ? 'Roster' : 'Timeline',
                       'Issues',
                       if (d['owner']) 'Report',
                     ].indexed)
@@ -674,7 +678,11 @@ extension _Workspace on _DeskState {
               style: TextStyle(color: alert),
             ),
           if (d != null) ...[
-            if (d['finishedAt'] != null)
+            if (d['activities'] != null) ...[
+              if (d['owner'] && section == 1 && d['finishedAt'] == null)
+                approvals(d),
+              ...timelineBoard(d),
+            ] else if (d['finishedAt'] != null)
               ...archive(d)
             else ...[
               if (d['owner'] &&

@@ -10,6 +10,7 @@ import 'screens/sign_in_screen.dart';
 import 'print_theme.dart';
 part 'operations.dart';
 part 'workspace.dart';
+part 'timeline.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,6 +42,7 @@ class Desk extends StatefulWidget {
 class _DeskState extends State<Desk> {
   final name = TextEditingController(), organization = TextEditingController();
   final rosters = {
+    'Custom': TextEditingController(),
     for (final role in examples.keys) role: TextEditingController(),
   };
   List<Data>? events;
@@ -119,22 +121,29 @@ class _DeskState extends State<Desk> {
           for (final part in item.value.text.split(',')) {
             final entry = part.trim().replaceAll(RegExp(r'\s+'), ' ');
             if (entry.isEmpty) continue;
-            names.add(entry);
-            roles.add(item.key);
+            final bits = entry.split('|').map((v) => v.trim()).toList();
+            if (item.key == 'Custom' &&
+                (bits.length != 2 ||
+                    bits.any((v) => v.isEmpty || v.length > 40))) {
+              message('Enter Name | Role for each custom member.');
+              return;
+            }
+            names.add(item.key == 'Custom' ? bits.first : entry);
+            roles.add(item.key == 'Custom' ? bits.last : item.key);
           }
         }
         if (names.map((n) => n.toLowerCase()).toSet().length != names.length) {
           message('Each roster name must be unique, even across roles.');
           return;
         }
-        if (names.length < 2 ||
-            names.length > 5 ||
+        if (names.isEmpty ||
+            names.length > 100 ||
             names.any((n) => n.length > 40) ||
             name.text.trim().isEmpty ||
             organization.text.trim().isEmpty ||
             !start.isAfter(DateTime.now())) {
           message(
-            'Enter event and organization names, 2–5 people (40 characters each) and a future start.',
+            'Enter event and organization names, 1–100 people (40 characters each) and a future start.',
           );
           return;
         }
@@ -142,7 +151,7 @@ class _DeskState extends State<Desk> {
           organization.text,
           name.text,
           names,
-          roles,
+          [for (final r in roles) "label:$r"],
           start.toUtc(),
         );
         if (!mounted) return;
@@ -215,7 +224,10 @@ class _DeskState extends State<Desk> {
         ].contains(action)) {
           section = 1;
         }
-        if (['delayTask', 'blockTask'].contains(action)) section = 2;
+        if (['delayTask', 'blockTask'].contains(action) ||
+            action == 'timeline' && jsonDecode(detail)['op'] == 'outage') {
+          section = 2;
+        }
         count = count.clamp(1, (data!['people'] as List).length);
         offline = false;
         if (action == 'override') reason.clear();
@@ -284,7 +296,7 @@ class _DeskState extends State<Desk> {
     const Text('HOST AN EVENT', style: title),
     gap,
     const Text(
-      'Each person gets a 15-minute booking in one room. Enter 2–5 unique names across roles, separated by commas. Names do not create accounts.',
+      'Enter 1–100 roster names, separated by commas. All roles are optional. Edit custom labels and schedule activities independently after creation.',
     ),
     gap,
     TextField(
@@ -320,8 +332,11 @@ class _DeskState extends State<Desk> {
       TextField(
         controller: item.value,
         decoration: InputDecoration(
-          labelText: '${item.key} names',
-          hintText: examples[item.key],
+          labelText: item.key == 'Custom'
+              ? 'Custom roster · Name | Role'
+              : '${item.key} names',
+          hintText:
+              examples[item.key] ?? 'Kai | Referee, Zoe | Network technician',
         ),
       ),
     ],

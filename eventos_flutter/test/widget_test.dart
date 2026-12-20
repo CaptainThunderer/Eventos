@@ -17,6 +17,7 @@ class _Api extends Fake implements EndpointRecovery {
   Future<String> overview() async => '[]';
   @override
   Future<List<String>> organizations() async => [];
+  bool flexible = false;
   bool owner = false;
   bool operations = false;
   final calls = <(int, String, int, int)>[];
@@ -32,6 +33,7 @@ class _Api extends Fake implements EndpointRecovery {
     final reported = action == 'report';
     return jsonEncode({
       'name': 'Finals',
+      if (flexible) ...{'activities': [], 'traces': [], 'applicants': []},
       'phase': operations ? 'scheduled' : 'open',
       'horizon': 6,
       'official': 0,
@@ -114,10 +116,56 @@ void main() {
     client = app;
   });
   setUp(() {
+    app.recovery.flexible = false;
     app.recovery.owner = false;
     app.recovery.operations = false;
     app.recovery.calls.clear();
   });
+  testWidgets(
+    'organizer can discover scheduling, reporting and email without a recipient',
+    (tester) async {
+      app.recovery
+        ..owner = true
+        ..operations = true
+        ..flexible = true;
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: printTheme(),
+          home: const Scaffold(body: Desk()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Join an event'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '17/private');
+      await tester.tap(find.text('Join event'));
+      await tester.pumpAndSettle();
+      expect(find.text('Report Disruption'), findsOneWidget);
+      await tester.tap(find.text('Add activity'));
+      await tester.pumpAndSettle();
+      expect(find.text('Duration in minutes'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Report Disruption'));
+      await tester.pumpAndSettle();
+      expect(find.text('Next 15 minutes'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Report'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit preference'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('INCIDENT INTELLIGENCE'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('INCIDENT INTELLIGENCE'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   for (final size in [
     const Size(390, 844),
     const Size(768, 1024),

@@ -635,65 +635,85 @@ extension _Operations on _DeskState {
     ]);
   }
 
+  Widget clientPanel(Data d) {
+    final previous = (d['communications'] as List)
+        .where((m) => m['version'] == d['version'])
+        .firstOrNull;
+    final retry = previous?['status'] == 'failed';
+    return panel([
+      label('Client updates'),
+      gap,
+      Text(d['clientEmail'] ?? 'Off · No client email configured'),
+      TextButton(
+        onPressed: () async {
+          final email = await prompt(
+            'Client communication',
+            'Provide the authorized recipient. Leave blank to opt out. Each email requires your separate approval.',
+            'Client email',
+            'Save preference',
+            initial: d['clientEmail'] ?? '',
+          );
+          if (mounted && email != null) {
+            await send(
+              'clientPreference',
+              detail: email,
+              version: d['version'],
+            );
+          }
+        },
+        child: const Text('Edit preference'),
+      ),
+      if (!d['operationsEnabled'])
+        const Text('Email workflow offline · Sending disabled.'),
+      if (d['clientCopy'] == null || d['clientCopy'] == '')
+        const Text(
+          'An official schedule with activities is required. Proposals cannot be sent.',
+        ),
+      if (d['clientEmail'] == null)
+        const Text('Configure a recipient before approval.'),
+      if (d['clientCopy'] != null && d['clientCopy'] != '') ...[
+        label('Official update preview'),
+        Text(d['clientCopy']),
+        gap,
+        if (d['operationsEnabled'] &&
+            d['clientEmail'] != null &&
+            (previous == null || retry))
+          button(retry ? 'Review and retry' : 'Review and send', () async {
+            if (await prompt(
+                      'Approve email?',
+                      'To ${d["clientEmail"]}\n\n${d["clientCopy"]}',
+                      '',
+                      'Send approved update',
+                    ) !=
+                    null &&
+                mounted) {
+              await send(
+                'email',
+                version: d['version'],
+                detail: jsonEncode({
+                  'recipient': d['clientEmail'],
+                  if (retry) 'retry': true,
+                  'text': d['clientCopy'],
+                }),
+              );
+            }
+          }),
+      ],
+      for (final m in d['communications'])
+        Text(
+          'Revision ${m["version"]} · ${m["status"].replaceAll("_", " ")} · ${time(m["at"])} ${m["failure"] ?? ""}',
+        ),
+      if (previous != null)
+        const Text(
+          'Provider acceptance does not confirm inbox delivery. Failed attempts can retry unchanged within 23 hours.',
+        ),
+    ]);
+  }
+
   List<Widget> analysisCards(Data d) {
     final Data? r = d['performance'];
     return [
-      if (d['finishedAt'] == null)
-        panel([
-          label('Client updates'),
-          gap,
-          Text(d['clientEmail'] ?? 'Off · No client email configured'),
-          TextButton(
-            onPressed: () async {
-              final email = await prompt(
-                'Client communication',
-                'Provide the authorized recipient. Leave blank to opt out. Each email requires your separate approval.',
-                'Client email',
-                'Save preference',
-                initial: d['clientEmail'] ?? '',
-              );
-              if (mounted && email != null) {
-                await send(
-                  'clientPreference',
-                  detail: email,
-                  version: d['version'],
-                );
-              }
-            },
-            child: const Text('Edit preference'),
-          ),
-          if (!d['operationsEnabled'])
-            const Text('Email workflow offline · Sending disabled.'),
-          if (d['clientCopy'] != null && d['clientEmail'] != null) ...[
-            Text(d['clientCopy']),
-            gap,
-            if (d['operationsEnabled'] &&
-                !d['communications'].any((m) => m['version'] == d['version']))
-              button('Review and send', () async {
-                if (await prompt(
-                          'Approve email?',
-                          'To ${d["clientEmail"]}\n\n${d["clientCopy"]}',
-                          '',
-                          'Send approved update',
-                        ) !=
-                        null &&
-                    mounted) {
-                  await send(
-                    'email',
-                    version: d['version'],
-                    detail: jsonEncode({
-                      'recipient': d['clientEmail'],
-                      'text': d['clientCopy'],
-                    }),
-                  );
-                }
-              }),
-          ],
-          for (final m in d['communications'])
-            Text(
-              'Revision ${m["version"]} · ${m["status"].replaceAll("_", " ")} · ${time(m["at"])}',
-            ),
-        ]),
+      if (d['finishedAt'] == null) clientPanel(d),
       panel([
         label('Event review'),
         if (r?['editorial'] == null)
@@ -778,7 +798,11 @@ extension _Operations on _DeskState {
             'Changed assignments': r['changes'],
             'Recovery proposals': r['attempts'],
             'Latest recovery': r['latency'] == null
-                ? 'Unavailable'
+                ? d['phase'] == 'draft'
+                      ? 'Proposal awaiting approval'
+                      : d['phase'] == 'open'
+                      ? 'Awaiting responses'
+                      : 'No committed recovery'
                 : '${r["latency"]} s',
             'Failed communications': r['failures'],
             'Unresolved incidents': r['openIssues'],
