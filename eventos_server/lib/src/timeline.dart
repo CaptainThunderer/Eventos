@@ -14,7 +14,7 @@ class Timeline {
   List<Data> get issues => (s['outages'] as List).cast<Data>();
   List<Data> get seats => r.people;
   bool active(Data j) => !['completed', 'cancelled'].contains(j['status']);
-  int end(Data j) => j['start'] + j['minutes'] * minute;
+  int end(Data j) => j['start'] + (j['remainingMs'] ?? j['minutes'] * minute);
   bool shares(Data a, Data b) =>
       normalized(a['venue']) == normalized(b['venue']) ||
       (a['equipment'] != '' &&
@@ -33,7 +33,33 @@ class Timeline {
       w['from'] < end(j) &&
       (w['until'] == null || w['until'] > j['start']);
   bool affected(Data j) =>
-      active(j) && issues.any((w) => w['approved'] == true && overlaps(w, j));
+      active(j) &&
+      (j['status'] == 'paused' ||
+          issues.any((w) => w['approved'] == true && overlaps(w, j)));
+  bool related(Data a, Data b) =>
+      a != b &&
+      a['scope'] == b['scope'] &&
+      a['target'] == b['target'] &&
+      (a['until'] == null || a['until'] > b['from']) &&
+      (b['until'] == null || b['until'] > a['from']);
+  Data priority(Data w) {
+    final root = w['group'] ?? w['id'];
+    final reporters = issues
+        .where((q) => (q['group'] ?? q['id']) == root)
+        .map((q) => q['actor'])
+        .toSet()
+        .length;
+    final impact = jobs.where((j) => active(j) && overlaps(w, j)).length;
+    return {
+      'group': root,
+      'reporters': reporters,
+      'score': min(
+        100,
+        reporters * 10 + impact * 10 + (w['until'] == null ? 30 : 0),
+      ),
+    };
+  }
+
   bool ready(Data j) =>
       (j['requires'] as List).every((i) => jobs[i]['status'] == 'completed');
   String status(Data j) => !active(j)
@@ -55,19 +81,25 @@ class Timeline {
     for (final a in all) {
       if (!active(a)) continue;
       final old = jobs.elementAtOrNull(a['id']);
-      if (old != null && old['fixed'] == true && old['start'] != a['start'])
+      if (old != null &&
+          old['fixed'] == true &&
+          old['status'] != 'paused' &&
+          old['start'] != a['start']) {
         return 'Protected start · ${a["title"]}';
+      }
       if (recovery && affected(a)) return 'Unavailable · ${a["title"]}';
       for (final i in a['requires']) {
         final p = all[i];
         if (p['status'] == 'cancelled' ||
-            (p['finished'] ?? end(p)) > a['start'])
+            (p['finished'] ?? end(p)) > a['start']) {
           return 'Prerequisite · ${p["title"]}';
+        }
       }
       for (final b in all) {
         if (a == b || b['status'] == 'cancelled' || !shares(a, b)) continue;
-        if (a['start'] < (b['finished'] ?? end(b)) && b['start'] < end(a))
+        if (a['start'] < (b['finished'] ?? end(b)) && b['start'] < end(a)) {
           return 'Staff or resource conflict · ${b["title"]}';
+        }
       }
     }
     return null;
@@ -96,16 +128,19 @@ class Timeline {
       for (final k in deps) {
         at = max(at, (copy[k]['finished'] ?? end(copy[k])) as int);
       }
-      if (at == a['start'] && !affected(a) && !deps.any(blocked.contains))
+      if (at == a['start'] && !affected(a) && !deps.any(blocked.contains)) {
         continue;
+      }
       String? reason;
       if (deps.any(blocked.contains)) reason = 'Blocked prerequisite';
-      if (a['fixed']) reason = 'Protected start';
-      if (a['status'] == 'running')
+      if (a['fixed'] && a['status'] != 'paused') reason = 'Protected start';
+      if (a['status'] == 'running') {
         reason = 'In progress · pause or finish before moving';
+      }
       at = max(at, now + minute * 5);
       final limit = at + 7 * 24 * 60 * minute;
       while (reason == null) {
+        if (a['status'] == 'paused') a['status'] = 'scheduled';
         a['start'] = at;
         int next = at;
         for (final w in issues.where((w) => w['approved'] && overlaps(w, a))) {
@@ -134,6 +169,9 @@ class Timeline {
     }
     final problem = validate(copy, recovery: true);
     if (problem != null && reasons.isEmpty) reasons.add(problem);
+    if (validate(copy) != null) {
+      moves.clear();
+    }
     return {
       'moves': moves,
       'reasons': reasons,
@@ -148,8 +186,9 @@ class Timeline {
       for (final (k, p) in seats.indexed)
         if (p['user'] == user && p['inactive'] != true) k,
     ];
-    if (!owner && !['outage', 'begin', 'complete', 'ack'].contains(op))
+    if (!owner && !['outage', 'begin', 'complete', 'ack'].contains(op)) {
       return 'denied';
+    }
     bool text(dynamic t, [int size = 80]) =>
         t is String && t.trim().isNotEmpty && t.length <= size;
     bool ids(dynamic v, int length) =>
@@ -168,8 +207,9 @@ class Timeline {
               (e) =>
                   e.$1 != i &&
                   normalized(e.$2['name']) == normalized(x['name']),
-            ))
+            )) {
           return 'invalid';
+        }
         if (i == seats.length) {
           if (i >= 100) return 'invalid';
           seats.add(<String, dynamic>{
@@ -191,8 +231,9 @@ class Timeline {
         if (i < 0 ||
             i >= seats.length ||
             seats[i]['inactive'] == true ||
-            jobs.any((a) => active(a) && a['staff'].contains(i)))
+            jobs.any((a) => active(a) && a['staff'].contains(i))) {
           return 'invalid';
+        }
         final p = seats[i];
         p['inactive'] = true;
         p['formerUser'] = p.remove('user');
@@ -216,14 +257,17 @@ class Timeline {
             !ids(x['staff'], seats.length) ||
             !ids(x['requires'], jobs.length) ||
             x['requires'].contains(i) ||
-            x['staff'].any((k) => seats[k]['inactive'] == true))
+            x['staff'].any((k) => seats[k]['inactive'] == true)) {
           return 'invalid';
+        }
         if (j != null &&
             (!active(j) ||
                 j['started'] != null ||
+                j['segments'] != null ||
                 j['start'] < now ||
-                j['fixed'] && (!x['fixed'] || j['start'] != x['start'])))
+                j['fixed'] && (!x['fixed'] || j['start'] != x['start']))) {
           return 'invalid';
+        }
         final a = <String, dynamic>{
           'id': i,
           'status': 'scheduled',
@@ -250,20 +294,61 @@ class Timeline {
             !active(j) ||
             j['started'] != null ||
             !text(x['reason'], 200) ||
-            jobs.any((a) => active(a) && a['requires'].contains(i)))
+            jobs.any((a) => active(a) && a['requires'].contains(i))) {
           return 'invalid';
+        }
         j['status'] = 'cancelled';
         j['reason'] = x['reason'];
+      case 'pause':
+        if (j == null || j['status'] != 'running' || !affected(j)) {
+          return 'invalid';
+        }
+        final stop = issues
+            .where(
+              (w) =>
+                  w['approved'] &&
+                  overlaps(w, j) &&
+                  w['from'] <= now &&
+                  (w['until'] == null || w['until'] > j['started']),
+            )
+            .map((w) => max<int>(w['from'], j['started']))
+            .fold<int>(now, min);
+        final duration = (j['remainingMs'] ?? j['minutes'] * minute) as int;
+        final remaining = duration - (stop - j['started']);
+        if (remaining <= 0) return 'invalid';
+        (j['segments'] ??= []).add({
+          'planned': j['start'],
+          'started': j['started'],
+          'paused': stop,
+          'recorded': now,
+        });
+        j.remove('started');
+        j['remainingMs'] = remaining;
+        j['status'] = 'paused';
+      case 'link':
+        final other = x['related'];
+        if (!ids([i, other], issues.length)) return 'invalid';
+        final w = issues[i], ref = issues[other];
+        if (!related(w, ref) ||
+            w['group'] != null ||
+            ref['group'] != null ||
+            issues.any((q) => q['group'] == i)) {
+          return 'invalid';
+        }
+        w['group'] = other;
       case 'begin':
       case 'complete':
-        if (j == null || !owner && !members.any((k) => j['staff'].contains(k)))
+        if (j == null ||
+            !owner && !members.any((k) => j['staff'].contains(k))) {
           return 'denied';
+        }
         if (op == 'begin') {
           if (status(j) != 'ready' ||
               now < j['start'] ||
               now >= end(j) ||
-              jobs.any((a) => a['status'] == 'running' && shares(a, j)))
+              jobs.any((a) => a['status'] == 'running' && shares(a, j))) {
             return 'invalid';
+          }
           j['started'] = now;
           j['status'] = 'running';
         } else {
@@ -274,8 +359,9 @@ class Timeline {
                     applies(w, j) &&
                     w['from'] <= now &&
                     (w['until'] == null || w['until'] > now),
-              ))
+              )) {
             return 'invalid';
+          }
           j['finished'] = now;
           j['status'] = 'completed';
         }
@@ -283,14 +369,16 @@ class Timeline {
         final target = x['target'], scope = x['scope'];
         if (!scopes.contains(scope) ||
             !text(x['note'], 400) ||
-            issues.length >= 500)
+            issues.length >= 500) {
           return 'invalid';
+        }
         if (scope == 'Person' && !ids([target], seats.length) ||
             scope == 'Activity' && !ids([target], jobs.length) ||
             ['Venue', 'Equipment'].contains(scope) &&
                 (!text(target) || !jobs.any((a) => applies(x, a))) ||
-            scope == 'Event' && target != null)
+            scope == 'Event' && target != null) {
           return 'invalid';
+        }
         final preset = x['preset'];
         final from = preset == 'custom'
             ? x['from']
@@ -310,8 +398,9 @@ class Timeline {
             until != null &&
                 (until is! int ||
                     until <= from ||
-                    until > now + minute * 5256000))
+                    until > now + minute * 5256000)) {
           return 'invalid';
+        }
         if (issues.any(
           (w) =>
               w['actor'] == user &&
@@ -319,8 +408,9 @@ class Timeline {
               w['target'] == target &&
               w['scope'] == scope &&
               now - w['at'] < 30000,
-        ))
+        )) {
           return 'duplicate';
+        }
         issues.add({
           'id': issues.length,
           'scope': scope,
@@ -340,8 +430,9 @@ class Timeline {
           if (w['approved']) return 'duplicate';
           w['approved'] = true;
         } else {
-          if (!w['approved'] || w['until'] != null || now <= w['from'])
+          if (!w['approved'] || w['until'] != null || now <= w['from']) {
             return 'invalid';
+          }
           w['until'] = now;
         }
       case 'plan':
@@ -358,8 +449,11 @@ class Timeline {
         final required = <int>{};
         for (final move in p['moves']) {
           final a = copy[move['id']];
-          if (!active(a) || a['started'] != null || move['start'] < now)
+          if (!active(a) || a['started'] != null || move['start'] < now) {
             return 'stale';
+          }
+          if (a['status'] == 'paused') a['status'] = 'scheduled';
+          (a['previousStarts'] ??= []).add(a['start']);
           a['start'] = move['start'];
           required.addAll((a['staff'] as List).cast<int>());
         }
@@ -367,12 +461,14 @@ class Timeline {
         if (op == 'ack') {
           final mine = members.where(required.contains).toList();
           if (mine.isEmpty) return 'denied';
+          if (mine.every((k) => p['acks'].contains(k))) return 'duplicate';
           p['acks'] = {...(p['acks'] as List), ...mine}.toList();
           reset = false;
         } else {
           if (!required.every((k) => p['acks'].contains(k)) &&
-              !text(x['reason'], 200))
+              !text(x['reason'], 200)) {
             return 'invalid';
+          }
           s['activities'] = copy;
           s['lastRecovery'] = {
             'at': now,
@@ -384,8 +480,11 @@ class Timeline {
       case 'close':
         if (jobs.isEmpty ||
             jobs.any(active) ||
-            issues.any((w) => !w['approved'] || w['until'] == null))
+            issues.any(
+              (w) => !w['approved'] || w['until'] == null || w['until'] > now,
+            )) {
           return 'invalid';
+        }
         s['finishedAt'] = now;
       default:
         return 'invalid';
@@ -410,7 +509,7 @@ class Timeline {
       'owner': owner,
       'finishedAt': s['finishedAt'],
       'proposal': s['proposal'],
-      'lastRecovery': s['lastRecovery'],
+      'lastRecovery': owner ? s['lastRecovery'] : null,
       'people': [
         for (final p in seats)
           {
@@ -447,6 +546,7 @@ class Timeline {
               'at',
             ])
               key: w[key],
+            ...priority(w),
             if (owner || w['actor'] == user) 'note': w['note'],
           },
       ],

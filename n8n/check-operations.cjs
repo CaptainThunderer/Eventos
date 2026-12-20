@@ -14,7 +14,8 @@ function route(kind,data={},provider={}){
 assert.equal(route('task_completed',{ready:[1],waiting:[]}),'release_ready');
 assert.equal(route('task_completed',{ready:[],waiting:[1]}),'wait');
 assert.equal(route('task_completed',{ready:[2],waiting:[2]}),'invalid');
-assert.equal(route('incident_reported',{impact:[1]}),'request_review');
+assert.equal(route('incident_reported',{impact:[1,99]}),'request_review');
+assert.equal(route('incident_reported',{impact:[100]}),'invalid');
 assert.equal(route('related_report',{index:0,staff:1,score:75,operationId:'1-2-related_report-1-0'}),'append_evidence');
 assert.equal(route('priority_increased',{index:0,staff:1,score:75,operationId:'1-2-priority_increased-1-0'}),'refresh_queue');
 assert.equal(route('staff_reassigned',{index:0,staff:1,score:75,operationId:'1-2-staff_reassigned-1-0'}),'notify_assignee');

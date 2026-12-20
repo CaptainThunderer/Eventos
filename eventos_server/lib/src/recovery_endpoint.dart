@@ -339,11 +339,15 @@ Future<String> _update(
   String? user,
   bool callback = false,
 }) async {
+  Data? planNotice;
   final out = <Data>[];
   final operations = <Data>[];
   final hooks = WorkflowHooks.fromPasswords((name) => session.passwords[name]);
   final operationsEnabled = hooks.operationsEnabled;
-  final apiKey = session.passwords['geminiApiKey'];
+  final apiKey =
+      session.passwords['geminiApiKey'] ??
+      session.passwords['GEMINIAPIKEY'] ??
+      Platform.environment['SERVERPOD_PASSWORD_geminiApiKey'];
   final aiState = geminiStatus(apiKey);
   final aiEnabled = ['Verified', 'Unverified'].contains(aiState);
   Data? suggestion;
@@ -364,16 +368,20 @@ Future<String> _update(
     if (old.version != version ||
         old.state['activities'] == null ||
         value < 0 ||
-        value >= b.issues.length)
+        value >= b.issues.length) {
       return 'stale';
+    }
     if (!await permit(session, 'insight/$user', 10)) return 'limited';
     final facts = intelligenceFacts(b, value);
     final started = _now(), trace = ticket();
     final watch = Stopwatch()..start();
-    final answer = await interpret(facts, apiKey: apiKey);
-    final outcome = answer != null
-        ? 'Validated'
-        : 'Fallback · ${geminiStatus(apiKey)} · provider unavailable or invalid evidence, identifiers or schedule strategy';
+    var reason = geminiStatus(apiKey);
+    final answer = await interpret(
+      facts,
+      apiKey: apiKey,
+      failure: (v) => reason = v,
+    );
+    final outcome = answer != null ? 'Validated' : 'Fallback · $reason';
     suggestion = {
       'provider': 'Google Gemini',
       'model': geminiModel,
@@ -489,8 +497,9 @@ Future<String> _update(
       return code;
     }
 
-    if (plan.finished && action != 'read' && action != 'intelligence')
+    if (plan.finished && action != 'read' && action != 'intelligence') {
       return refuse('denied');
+    }
     if (callback) {
       if (person == null ||
           person['token'] != detail ||
@@ -506,6 +515,10 @@ Future<String> _update(
         return refuse('invalid');
       }
       if (seat['user'] == null) {
+        if (plan.state['activities'] != null &&
+            plan.state['proposal'] != null) {
+          return refuse('stale');
+        }
         if (user != row.owner && people.any((p) => p['user'] == user)) {
           return refuse('duplicate');
         }
@@ -535,8 +548,9 @@ Future<String> _update(
           'email',
           'timeline',
           'intelligence',
-        ].contains(action))
+        ].contains(action)) {
       return refuse('invalid');
+    }
     plan.expire(now);
     final command = callback && action.startsWith('report:')
         ? 'report'
@@ -545,18 +559,21 @@ Future<String> _update(
     int? requestedStart;
     switch (command) {
       case 'intelligence':
-        if (!owner || !flex || suggestion == null || plan.version != version)
+        if (!owner || !flex || suggestion == null || plan.version != version) {
           return refuse('stale');
+        }
         final traces = (plan.state['traces'] ??= []) as List;
         traces.add(suggestion);
         if (traces.length > 100) traces.removeAt(0);
         plan.record('intelligence_reviewed', now, detail: suggestion['id']);
       case 'timeline':
-        if (!flex || user == null || plan.version != version)
+        if (!flex || user == null || plan.version != version) {
           return refuse('stale');
+        }
         final input = objectInput(detail);
-        if (input == null || detail.length > 5000 || input['op'] is! String)
+        if (input == null || detail.length > 5000 || input['op'] is! String) {
           return refuse('invalid');
+        }
         final String op = input['op'];
         try {
           status = board.apply(op, value, input, user, owner);
@@ -567,8 +584,20 @@ Future<String> _update(
         }
         if (status != 'ok') return refuse(status);
         if (op == 'close') row.joinCode = null;
+        final impacted = op == 'outage' || op == 'link'
+            ? [
+                for (final a in board.jobs)
+                  if (board.overlaps(
+                    op == 'link' ? board.issues[value] : board.issues.last,
+                    a,
+                  ))
+                    a['id'],
+              ]
+            : [];
+        final index = op == 'link' ? impacted.firstOrNull : null;
         final kind = switch (op) {
           'outage' => 'incident_reported',
+          'link' when index != null => 'related_report',
           'plan' =>
             plan.phase == 'draft' ? 'proposed' : 'replanning_infeasible',
           'publish' => 'committed',
@@ -586,10 +615,12 @@ Future<String> _update(
             'eventId': id,
             'version': plan.version,
             'kind': kind,
-            'index': null,
+            'index': index,
             'at': now,
-            'operationId': '$id-${plan.version}-$kind-$now-null',
-            if (op == 'outage') 'impact': <int>[],
+            'operationId': '$id-${plan.version}-$kind-$now-$index',
+            if (op == 'outage') 'impact': impacted,
+            if (op == 'link')
+              'score': board.priority(board.issues[value])['score'],
             if (op == 'plan')
               'feasibility': plan.phase == 'draft'
                   ? 'complete'
@@ -606,19 +637,13 @@ Future<String> _update(
           });
         }
         if (op == 'plan' && hooks.recoveryEnabled) {
-          final decision = await hooks.recovery({
+          planNotice = {
             'eventId': id,
             'version': plan.version,
             'kind': plan.phase == 'draft'
                 ? 'replanning_required'
                 : 'human_intervention_required',
-          });
-          plan.record(
-            decision == (plan.phase == 'draft' ? 'track_recovery' : 'escalate')
-                ? 'workflow_confirmed'
-                : 'workflow_fallback',
-            now,
-          );
+          };
         }
       case 'read':
       case 'join':
@@ -761,8 +786,9 @@ Future<String> _update(
                   previous['status'] != 'failed' ||
                   previous['recipient'] != plan.state['clientEmail'] ||
                   previous['text'] != clientCopy(plan) ||
-                  now - previous['at'] >= 23 * 3600000)
+                  now - previous['at'] >= 23 * 3600000) {
                 return refuse('duplicate');
+              }
               previous['status'] = 'pending';
             } else {
               mail.add({
@@ -926,8 +952,9 @@ Future<String> _update(
         continue;
       }
       if (flex && e['kind'] != 'email_approved') continue;
-      if (e['kind'] == 'email_approved')
+      if (e['kind'] == 'email_approved') {
         e = {...e, 'at': (plan.state['communications'] as List).last['at']};
+      }
       final operational = operationEvent(plan, id, e);
       if (operational != null && operationsEnabled) operations.add(operational);
       final p = e['kind'] == 'notify' ? people[e['index']] : null;
@@ -966,6 +993,34 @@ Future<String> _update(
       },
     });
   });
+  // A notification cannot authorize a plan. Release the original row lock
+  // before waiting on Cloud and ignore receipts for superseded revisions.
+  final notice = planNotice;
+  if (notice != null) {
+    final decision = await hooks.recovery(notice);
+    await session.db.transaction((tx) async {
+      final row = await RecoveryEvent.db.findById(
+        session,
+        id,
+        transaction: tx,
+        lockMode: LockMode.forUpdate,
+      );
+      if (row == null) return;
+      final plan = Recovery(jsonDecode(row.data));
+      if (plan.version != notice['version']) return;
+      plan.record(
+        decision ==
+                (notice['kind'] == 'replanning_required'
+                    ? 'track_recovery'
+                    : 'escalate')
+            ? 'workflow_confirmed'
+            : 'workflow_fallback',
+        _now(),
+      );
+      row.data = jsonEncode(plan.state);
+      await RecoveryEvent.db.updateRow(session, row, transaction: tx);
+    });
+  }
   for (final event in operations) {
     final outcome = await orchestrate(event, send: hooks.operation);
     await session.db.transaction((tx) async {
@@ -982,6 +1037,9 @@ Future<String> _update(
           (m) => m['version'] == event['version'],
         );
         mail['status'] = outcome;
+        mail['failure'] = outcome == 'failed'
+            ? hooks.operationFailure ?? 'No validated provider receipt'
+            : null;
       } else if (current.version != event['version']) {
         return;
       }
@@ -998,6 +1056,13 @@ Future<String> _update(
           event['kind'] == 'report_generated' &&
           current.state['performance']?['at'] == event['at']) {
         current.state['performance']['review'] = outcome;
+      }
+      if (outcome == 'failed' && hooks.operationFailure != null) {
+        current.record(
+          'operations_failure',
+          _now(),
+          detail: hooks.operationFailure,
+        );
       }
       current.record(
         outcome == 'failed' ? 'manual_escalation' : 'workflow_result',

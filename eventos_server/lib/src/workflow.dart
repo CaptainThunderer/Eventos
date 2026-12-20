@@ -36,10 +36,22 @@ class WorkflowHooks {
 
   Future<String?> recovery(Data event) =>
       dispatch(event, url: _recovery, secret: _key);
+  String? operationFailure;
   Future<String?> operation(Data event) async {
+    operationFailure = null;
     try {
-      return await _post(event, _operations, _key);
+      final reply = await _post(
+        event,
+        _operations,
+        _key,
+        onFailure: (reason) => operationFailure = reason,
+      );
+      if (reply == 'permanent_failure') {
+        operationFailure = 'Email provider declined the request';
+      }
+      return reply;
     } on _Rejected {
+      operationFailure ??= 'Response rejected · invalid or mismatched decision';
       // A non-null failure stops the operations retry loop.
       return 'failed';
     }
@@ -77,7 +89,12 @@ Future<String?> dispatch(
   }
 }
 
-Future<String?> _post(Data event, String? url, String? secret) async {
+Future<String?> _post(
+  Data event,
+  String? url,
+  String? secret, {
+  void Function(String)? onFailure,
+}) async {
   final uri = _destination(url);
   if (uri == null || secret == null || secret.isEmpty) throw _Rejected();
   final client = HttpClient();
@@ -89,6 +106,15 @@ Future<String?> _post(Data event, String? url, String? secret) async {
     request.add(utf8.encode(jsonEncode(event)));
     final response = await request.close();
     final status = response.statusCode;
+    if (status != 200) {
+      onFailure?.call(
+        'Operations HTTP $status${status == 401 || status == 403
+            ? " · verify webhook authentication"
+            : status == 404
+            ? " · verify workflow publication"
+            : ""}',
+      );
+    }
     if (status == 408 || status == 429 || status >= 500) return null;
     if (status != 200) throw _Rejected();
     final bytes = <int>[];
@@ -120,11 +146,19 @@ Future<String?> _post(Data event, String? url, String? secret) async {
 
   try {
     return await send().timeout(
-      Duration(seconds: event['kind'] == 'email_approved' ? 10 : 2),
+      Duration(
+        seconds: switch (event['kind']) {
+          'email_approved' => 10,
+          'replanning_required' || 'human_intervention_required' => 5,
+          _ => 2,
+        },
+      ),
     );
   } on TimeoutException {
+    onFailure?.call('Operations timed out');
     return null;
   } on IOException {
+    onFailure?.call('Operations network unavailable');
     return null;
   } on FormatException {
     throw _Rejected();

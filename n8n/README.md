@@ -23,6 +23,8 @@ Use the ignored `eventos_server/config/passwords.yaml` under `development` for t
 
 ## Operations webhook
 
+For flexible timelines, update the **Validate and route** node in the hosted Operations workflow from the current export. The index bound is now 100 instead of 5. Preserve the existing credential bindings and sender configuration, then publish.
+
 The HTTP response must echo eventId, version and operationId and return the expected action. Events carry only the fields needed by their route. The server rechecks task readiness and version before recording a notice. The workflow cannot commit schedules.
 
 | Event | Decision |
@@ -71,6 +73,6 @@ The relay serializes the report into the existing action argument prefixed with 
 
 The local check.cjs harness evaluates the exported Switch and Code nodes. Integration mode connects the Serverpod tests to a loopback HTTP service and deliberately returns HTTP 503 for a selected authorized constraint. This checks routing and fallback independently of a live n8n installation. It does not validate hosted credentials, workflow import or external delivery.
 
-A recovery decision has one two-second attempt. Operations have at most two attempts with the same operation ID and body for timeouts, transport errors, HTTP 408, 429 or 5xx. The deadline is two seconds per attempt, ten for approved email. Redirects, authentication failures, missing routes and invalid decisions stop processing. The server rejects mismatched identifiers, replies over 16 KiB and unexpected actions. Replaying a staff request with the same request ID does not create another incident. The exports do not persist a general deduplication ledger, so a timeout can still cause two n8n executions.
+An authorization decision has one two-second attempt. Non-authorizing plan and intervention notices have five seconds after the database transaction releases its lock. Operations have at most two attempts with the same operation ID and body for timeouts, transport errors, HTTP 408, 429 or 5xx. The deadline is two seconds per attempt, ten for approved email. Redirects, authentication failures, missing routes and invalid decisions stop processing. The server rejects mismatched identifiers, replies over 16 KiB and unexpected actions. Replaying a staff request with the same request ID does not create another incident. The exports do not persist a general deduplication ledger, so a timeout can still cause two n8n executions.
 
 The opt-in integration cases in `eventos_server/test/integration/recovery_test.dart` use synthetic events in the test database. The loopback harness runs the same cases against the exports. For a hosted check, first verify that requests without the header are refused and authorized requests return the expected JSON. With both production URLs and the credential supplied to the test process, select only the tests named `n8n ` with `EVENTOS_N8N_PROBE` set to `live`. For unavailable routes, select only `11 local recovery` with the probe set to `failure`. Keep regular tests isolated from production. The exports disable saving success, error and manual execution data. Avoid retaining invitation tokens, headers or payloads when checking live responses.
