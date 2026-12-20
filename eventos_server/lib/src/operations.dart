@@ -375,6 +375,8 @@ extension Operations on Recovery {
         for (final (i, p) in people.indexed)
           {
             ...taskOf(p),
+            if (p['disrupted'] && taskOf(p)['status'] != 'completed')
+              'status': 'disrupted',
             'index': i,
             'assigned': assigned(i, user),
             if (owner) 'recommended': recommendedStaff(i, load),

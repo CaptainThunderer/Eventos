@@ -106,10 +106,22 @@ class RecoveryEndpoint extends Endpoint {
       final r = Recovery(jsonDecode(row[2] as String));
       final owner = row[1] == user;
       if (!owner && !r.people.any((p) => p['user'] == user)) continue;
-      final tasks = [
-        for (final (i, p) in r.people.indexed)
-          if (owner || r.assigned(i, user)) taskOf(p),
-      ];
+      final flex = r.state['activities'] != null;
+      final board = Timeline(r, _now());
+      final tasks = flex
+          ? [
+              for (final j in board.jobs)
+                if (j['status'] != 'cancelled' &&
+                    (owner ||
+                        (j['staff'] as List).any(
+                          (i) => r.people[i]['user'] == user,
+                        )))
+                  j,
+            ]
+          : [
+              for (final (i, p) in r.people.indexed)
+                if (owner || r.assigned(i, user)) taskOf(p),
+            ];
       events.add({
         'id': row[0],
         'owner': owner,
@@ -118,13 +130,15 @@ class RecoveryEndpoint extends Endpoint {
         'status': r.status,
         'end':
             r.state['finishedAt'] ??
-            r.people
-                .map(
-                  (p) =>
-                      r.startAt(p['live']) +
-                      (taskOf(p)['minutes'] as int) * 60000,
-                )
-                .reduce(max),
+            (flex
+                ? board.jobs.map(board.end).fold<int>(r.state['start'], max)
+                : r.people
+                      .map(
+                        (p) =>
+                            r.startAt(p['live']) +
+                            (taskOf(p)['minutes'] as int) * 60000,
+                      )
+                      .reduce(max)),
         if (owner) ...{
           'organization': r.state['organization'] ?? 'Personal',
           'staff': [
@@ -132,11 +146,11 @@ class RecoveryEndpoint extends Endpoint {
               if (p['inactive'] != true)
                 {
                   'name': p['name'],
-                  'role': p['role'],
+                  'role': p['label'] ?? p['role'],
                   'claimed': p['user'] != null,
                 },
           ],
-          'incidentCount': r.incidents.length,
+          'incidentCount': flex ? board.issues.length : r.incidents.length,
           'requests': r.applicants.length,
           'reviews': r.pending.length,
           'outcome': r.state['official'],
@@ -146,7 +160,16 @@ class RecoveryEndpoint extends Endpoint {
         'tasks': tasks.length,
         'completed': tasks.where((t) => t['status'] == 'completed').length,
         if (owner)
-          'open': r.incidents.where((i) => i['outcome'] == 'review').length,
+          'open': flex
+              ? board.issues
+                    .where(
+                      (w) =>
+                          !w['approved'] ||
+                          w['until'] == null ||
+                          w['until'] > _now(),
+                    )
+                    .length
+              : r.incidents.where((i) => i['outcome'] == 'review').length,
       });
     }
     return jsonEncode(events);
@@ -175,20 +198,33 @@ class RecoveryEndpoint extends Endpoint {
     DateTime start,
   ) async {
     final org = organization.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final flexible =
+        assignments.isNotEmpty &&
+        assignments.every(
+          (a) =>
+              a.startsWith('label:') &&
+              a.substring(6).trim().isNotEmpty &&
+              a.length <= 46,
+        );
     if (!start.isAfter(DateTime.now()) ||
         org.isEmpty ||
         org.length > 80 ||
         names.length != assignments.length ||
-        !assignments.every(roles.contains)) {
+        !flexible && !assignments.every(roles.contains)) {
       throw ArgumentError('Check event details');
     }
     final plan = Recovery.setup(
       name.trim(),
       names.map((n) => n.trim()).toList(),
       start.millisecondsSinceEpoch,
+      flexible: flexible,
     );
     for (final (i, p) in plan.people.indexed) {
-      p['role'] = assignments[i];
+      if (flexible) {
+        p['label'] = assignments[i].substring(6);
+      } else {
+        p['role'] = assignments[i];
+      }
     }
     final owner = session.authenticated!.userIdentifier;
     return session.db.transaction((tx) async {
@@ -316,6 +352,44 @@ Future<String> _update(
       !await permit(session, 'invite/$id/$user', 10)) {
     return 'limited';
   }
+  if (action == 'intelligence') {
+    if (user == null) return 'denied';
+    final snapshot = await RecoveryEvent.db.findFirstRow(
+      session,
+      where: (e) => e.id.equals(id) & e.owner.equals(user),
+    );
+    if (snapshot == null) return 'denied';
+    final old = Recovery(jsonDecode(snapshot.data));
+    final b = Timeline(old, _now());
+    if (old.version != version ||
+        old.state['activities'] == null ||
+        value < 0 ||
+        value >= b.issues.length)
+      return 'stale';
+    if (!await permit(session, 'insight/$user', 10)) return 'limited';
+    final facts = intelligenceFacts(b, value);
+    final started = _now(), trace = ticket();
+    final watch = Stopwatch()..start();
+    final answer = await interpret(facts, apiKey: apiKey);
+    final outcome = answer != null
+        ? 'Validated'
+        : 'Fallback · ${geminiStatus(apiKey)} · provider unavailable or invalid evidence, identifiers or schedule strategy';
+    suggestion = {
+      'provider': 'Google Gemini',
+      'model': geminiModel,
+      'id': trace,
+      'at': started,
+      'latencyMs': watch.elapsedMilliseconds,
+      'report': value,
+      'summary':
+          '${facts["completed"]}/${facts["total"]} completed · affected ${facts["affected"]} · eligible ${facts["eligible"]}',
+      'validation': outcome,
+      'result': answer,
+    };
+    session.log(
+      'Gemini $geminiModel trace $trace event $id ${watch.elapsedMilliseconds} ms $outcome',
+    );
+  }
   if (action == 'prioritize') {
     final snapshot = await RecoveryEvent.db.findFirstRow(
       session,
@@ -415,7 +489,8 @@ Future<String> _update(
       return code;
     }
 
-    if (plan.finished && action != 'read') return refuse('denied');
+    if (plan.finished && action != 'read' && action != 'intelligence')
+      return refuse('denied');
     if (callback) {
       if (person == null ||
           person['token'] != detail ||
@@ -446,6 +521,22 @@ Future<String> _update(
     } else if (!internal && !owner && !people.any((p) => p['user'] == user)) {
       return refuse('denied');
     }
+    final flex = plan.state['activities'] != null;
+    final board = Timeline(plan, now);
+    if (flex &&
+        ![
+          'read',
+          'join',
+          'rotateCode',
+          'revokeCode',
+          'assignSeat',
+          'declineSeat',
+          'clientPreference',
+          'email',
+          'timeline',
+          'intelligence',
+        ].contains(action))
+      return refuse('invalid');
     plan.expire(now);
     final command = callback && action.startsWith('report:')
         ? 'report'
@@ -453,6 +544,82 @@ Future<String> _update(
     var status = 'ok';
     int? requestedStart;
     switch (command) {
+      case 'intelligence':
+        if (!owner || !flex || suggestion == null || plan.version != version)
+          return refuse('stale');
+        final traces = (plan.state['traces'] ??= []) as List;
+        traces.add(suggestion);
+        if (traces.length > 100) traces.removeAt(0);
+        plan.record('intelligence_reviewed', now, detail: suggestion['id']);
+      case 'timeline':
+        if (!flex || user == null || plan.version != version)
+          return refuse('stale');
+        final input = objectInput(detail);
+        if (input == null || detail.length > 5000 || input['op'] is! String)
+          return refuse('invalid');
+        final String op = input['op'];
+        try {
+          status = board.apply(op, value, input, user, owner);
+        } on TypeError {
+          return refuse('invalid');
+        } on NoSuchMethodError {
+          return refuse('invalid');
+        }
+        if (status != 'ok') return refuse(status);
+        if (op == 'close') row.joinCode = null;
+        final kind = switch (op) {
+          'outage' => 'incident_reported',
+          'plan' =>
+            plan.phase == 'draft' ? 'proposed' : 'replanning_infeasible',
+          'publish' => 'committed',
+          'close' => 'report_generated',
+          _ => null,
+        };
+        if (kind != null && operationsEnabled) {
+          final done = board.jobs
+              .where((a) => a['status'] == 'completed')
+              .length;
+          final total = board.jobs
+              .where((a) => a['status'] != 'cancelled')
+              .length;
+          operations.add({
+            'eventId': id,
+            'version': plan.version,
+            'kind': kind,
+            'index': null,
+            'at': now,
+            'operationId': '$id-${plan.version}-$kind-$now-null',
+            if (op == 'outage') 'impact': <int>[],
+            if (op == 'plan')
+              'feasibility': plan.phase == 'draft'
+                  ? 'complete'
+                  : plan.state['proposal']['moves'].isEmpty
+                  ? 'infeasible'
+                  : 'partial',
+            if (op == 'close')
+              'metrics': {
+                'activities': total,
+                'completed': done,
+                'unresolved': total - done,
+                'openIssues': 0,
+              },
+          });
+        }
+        if (op == 'plan' && hooks.recoveryEnabled) {
+          final decision = await hooks.recovery({
+            'eventId': id,
+            'version': plan.version,
+            'kind': plan.phase == 'draft'
+                ? 'replanning_required'
+                : 'human_intervention_required',
+          });
+          plan.record(
+            decision == (plan.phase == 'draft' ? 'track_recovery' : 'escalate')
+                ? 'workflow_confirmed'
+                : 'workflow_fallback',
+            now,
+          );
+        }
       case 'read':
       case 'join':
         break;
@@ -581,14 +748,31 @@ Future<String> _update(
             if (plan.phase != 'committed' ||
                 plan.state['clientEmail'] == null ||
                 preview?['recipient'] != plan.state['clientEmail'] ||
+                clientCopy(plan).isEmpty ||
                 preview?['text'] != clientCopy(plan)) {
               return refuse('invalid');
             }
             final mail = plan.state['communications'] as List;
-            if (mail.any((m) => m['version'] == version)) {
-              return refuse('duplicate');
+            final previous = mail
+                .where((m) => m['version'] == version)
+                .firstOrNull;
+            if (previous != null) {
+              if (preview?['retry'] != true ||
+                  previous['status'] != 'failed' ||
+                  previous['recipient'] != plan.state['clientEmail'] ||
+                  previous['text'] != clientCopy(plan) ||
+                  now - previous['at'] >= 23 * 3600000)
+                return refuse('duplicate');
+              previous['status'] = 'pending';
+            } else {
+              mail.add({
+                'version': version,
+                'status': 'pending',
+                'at': now,
+                'recipient': plan.state['clientEmail'],
+                'text': clientCopy(plan),
+              });
             }
-            mail.add({'version': version, 'status': 'pending', 'at': now});
             plan.record('email_approved', now, detail: user);
           case 'configureTask':
             final input = objectInput(detail);
@@ -724,7 +908,7 @@ Future<String> _update(
         selected: selected,
       );
     }
-    if (status == 'ok' && !plan.finished) plan.refreshPriorities(now);
+    if (!flex && status == 'ok' && !plan.finished) plan.refreshPriorities(now);
     final encoded = jsonEncode(plan.state);
     if (encoded != row.data) {
       row.data = encoded;
@@ -736,11 +920,14 @@ Future<String> _update(
           : null;
       await RecoveryEvent.db.updateRow(session, row, transaction: tx);
     }
-    for (final e in plan.events) {
+    for (var e in plan.events) {
       if (e['kind'] == 'authorized_constraint' ||
           e['kind'] == 'stale_response') {
         continue;
       }
+      if (flex && e['kind'] != 'email_approved') continue;
+      if (e['kind'] == 'email_approved')
+        e = {...e, 'at': (plan.state['communications'] as List).last['at']};
       final operational = operationEvent(plan, id, e);
       if (operational != null && operationsEnabled) operations.add(operational);
       final p = e['kind'] == 'notify' ? people[e['index']] : null;
@@ -767,7 +954,7 @@ Future<String> _update(
     }
     if (callback || internal || status != 'ok') return status;
     return jsonEncode({
-      ...plan.view(user!, owner, now),
+      ...(flex ? board.view(user!, owner) : plan.view(user!, owner, now)),
       if (owner) ...{
         'joinCode': row.joinCode,
         'applicants': plan.applicants,
@@ -807,7 +994,8 @@ Future<String> _update(
           }
         }
       }
-      if (event['kind'] == 'report_generated' &&
+      if (current.state['activities'] == null &&
+          event['kind'] == 'report_generated' &&
           current.state['performance']?['at'] == event['at']) {
         current.state['performance']['review'] = outcome;
       }

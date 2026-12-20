@@ -2,6 +2,18 @@ import 'recovery.dart';
 
 /// Only explicitly approved, server-rendered public facts can enter this payload.
 String clientCopy(Recovery plan) {
+  if (plan.state['activities'] != null) {
+    final jobs =
+        Timeline(plan, 0).jobs.where((j) => j['status'] != 'cancelled').toList()
+          ..sort((a, b) => a['start'].compareTo(b['start']));
+    if (jobs.isEmpty) return '';
+    final finish = jobs
+        .map((a) => Timeline(plan, 0).end(a))
+        .reduce((a, b) => a > b ? a : b);
+    String stamp(int n) =>
+        DateTime.fromMillisecondsSinceEpoch(n, isUtc: true).toIso8601String();
+    return 'Official schedule · revision ${plan.state["official"]}. ${jobs.length} activities. First start ${stamp(jobs.first["start"])}. Planned finish ${stamp(finish)}.';
+  }
   final end = plan.people
       .map(
         (p) => plan.startAt(p['live']) + (taskOf(p)['minutes'] as int) * 60000,
