@@ -2,7 +2,7 @@
 
 Shared generated Serverpod `4.2.0` Dart client package for **EVENTOS**.
 
-This package is **not** a standalone application. It provides the generated protocol models and typed RPC client (`Client`, `EndpointRecovery`, `EndpointAcknowledgment`, `EndpointGreeting`, `EndpointEmailIdp`, `EndpointJwtRefresh`) consumed by `eventos_flutter` to communicate with `eventos_server`.
+This package is **not** a standalone application. It provides the generated protocol models (`Greeting`, `IncidentCooldown`, `RecoveryEvent`) and typed RPC client (`Client`, `EndpointAccount`, `EndpointRecovery`, `EndpointAcknowledgment`, `EndpointGreeting`, `EndpointEmailIdp`, `EndpointJwtRefresh`) consumed by `eventos_flutter` to communicate with `eventos_server`.
 
 ## Relationship to Workspace
 

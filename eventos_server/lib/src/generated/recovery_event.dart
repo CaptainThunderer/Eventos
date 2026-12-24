@@ -20,6 +20,7 @@ abstract class RecoveryEvent
     required this.owner,
     required this.data,
     this.expires,
+    this.joinCode,
   });
 
   factory RecoveryEvent({
@@ -27,6 +28,7 @@ abstract class RecoveryEvent
     required String owner,
     required String data,
     DateTime? expires,
+    String? joinCode,
   }) = _RecoveryEventImpl;
 
   factory RecoveryEvent.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -37,6 +39,7 @@ abstract class RecoveryEvent
       expires: jsonSerialization['expires'] == null
           ? null
           : _is.DateTimeJsonExtension.fromJson(jsonSerialization['expires']),
+      joinCode: jsonSerialization['joinCode'] as String?,
     );
   }
 
@@ -53,6 +56,8 @@ abstract class RecoveryEvent
 
   DateTime? expires;
 
+  String? joinCode;
+
   @override
   _is.Table<int?> get table => t;
 
@@ -64,6 +69,7 @@ abstract class RecoveryEvent
     String? owner,
     String? data,
     DateTime? expires = const _is.$UndefinedDateTime(),
+    String? joinCode,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -73,6 +79,7 @@ abstract class RecoveryEvent
       'owner': owner,
       'data': data,
       if (expires != null) 'expires': expires?.toJson(),
+      if (joinCode != null) 'joinCode': joinCode,
     };
   }
 
@@ -117,11 +124,13 @@ class _RecoveryEventImpl extends RecoveryEvent {
     required String owner,
     required String data,
     DateTime? expires,
+    String? joinCode,
   }) : super._(
          id: id,
          owner: owner,
          data: data,
          expires: expires,
+         joinCode: joinCode,
        );
 
   /// Returns a shallow copy of this [RecoveryEvent]
@@ -133,12 +142,14 @@ class _RecoveryEventImpl extends RecoveryEvent {
     String? owner,
     String? data,
     DateTime? expires = const _is.$UndefinedDateTime(),
+    Object? joinCode = _Undefined,
   }) {
     return RecoveryEvent(
       id: id is int? ? id : this.id,
       owner: owner ?? this.owner,
       data: data ?? this.data,
       expires: expires is _is.UndefinedSentinel ? this.expires : expires,
+      joinCode: joinCode is String? ? joinCode : this.joinCode,
     );
   }
 }
@@ -161,6 +172,11 @@ class RecoveryEventUpdateTable extends _is.UpdateTable<RecoveryEventTable> {
         table.expires,
         value,
       );
+
+  _is.ColumnValue<String, String> joinCode(String? value) => _is.ColumnValue(
+    table.joinCode,
+    value,
+  );
 }
 
 class RecoveryEventTable extends _is.Table<int?> {
@@ -179,6 +195,10 @@ class RecoveryEventTable extends _is.Table<int?> {
       'expires',
       this,
     );
+    joinCode = _is.ColumnString(
+      'joinCode',
+      this,
+    );
   }
 
   late final RecoveryEventUpdateTable updateTable;
@@ -189,12 +209,15 @@ class RecoveryEventTable extends _is.Table<int?> {
 
   late final _is.ColumnDateTime expires;
 
+  late final _is.ColumnString joinCode;
+
   @override
   List<_is.Column> get columns => [
     id,
     owner,
     data,
     expires,
+    joinCode,
   ];
 }
 

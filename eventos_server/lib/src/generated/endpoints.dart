@@ -33,10 +33,10 @@ class Endpoints extends _is.EndpointDispatch {
   @override
   void initializeOwnEndpoints(_is.Server server) {
     var endpoints = <String, _is.Endpoint>{
-      'emailIdp': _iuc1hd5t.EmailIdpEndpoint()
+      'account': _iuc1hd5t.AccountEndpoint()
         ..initialize(
           server,
-          'emailIdp',
+          'account',
           null,
         ),
       'jwtRefresh': _inwq3ztq.JwtRefreshEndpoint()
@@ -64,103 +64,15 @@ class Endpoints extends _is.EndpointDispatch {
           null,
         ),
     };
-    connectors['emailIdp'] = _is.EndpointConnector(
-      name: 'emailIdp',
-      endpoint: endpoints['emailIdp']!,
+    connectors['account'] = _is.EndpointConnector(
+      name: 'account',
+      endpoint: endpoints['account']!,
       methodConnectors: {
-        'startOtpLogin': _is.MethodConnector(
-          name: 'startOtpLogin',
-          params: {
-            'email': _is.ParameterDescription(
-              name: 'email',
-              type: _is.getType<String>(),
-              nullable: false,
-            ),
-          },
-          call:
-              (
-                _is.Session session,
-                Map<String, dynamic> params,
-              ) async => (endpoints['emailIdp'] as _iuc1hd5t.EmailIdpEndpoint)
-                  .startOtpLogin(
-                    session,
-                    email: params['email'],
-                  ),
-        ),
-        'verifyOtpLoginCode': _is.MethodConnector(
-          name: 'verifyOtpLoginCode',
-          params: {
-            'otpLoginRequestId': _is.ParameterDescription(
-              name: 'otpLoginRequestId',
-              type: _is.getType<_is.UuidValue>(),
-              nullable: false,
-            ),
-            'verificationCode': _is.ParameterDescription(
-              name: 'verificationCode',
-              type: _is.getType<String>(),
-              nullable: false,
-            ),
-          },
-          call:
-              (
-                _is.Session session,
-                Map<String, dynamic> params,
-              ) async => (endpoints['emailIdp'] as _iuc1hd5t.EmailIdpEndpoint)
-                  .verifyOtpLoginCode(
-                    session,
-                    otpLoginRequestId: params['otpLoginRequestId'],
-                    verificationCode: params['verificationCode'],
-                  ),
-        ),
-        'finishOtpLogin': _is.MethodConnector(
-          name: 'finishOtpLogin',
-          params: {
-            'otpLoginToken': _is.ParameterDescription(
-              name: 'otpLoginToken',
-              type: _is.getType<String>(),
-              nullable: false,
-            ),
-          },
-          call:
-              (
-                _is.Session session,
-                Map<String, dynamic> params,
-              ) async => (endpoints['emailIdp'] as _iuc1hd5t.EmailIdpEndpoint)
-                  .finishOtpLogin(
-                    session,
-                    otpLoginToken: params['otpLoginToken'],
-                  ),
-        ),
-        'finishOtpRegistration': _is.MethodConnector(
-          name: 'finishOtpRegistration',
-          params: {
-            'otpLoginToken': _is.ParameterDescription(
-              name: 'otpLoginToken',
-              type: _is.getType<String>(),
-              nullable: false,
-            ),
-            'password': _is.ParameterDescription(
-              name: 'password',
-              type: _is.getType<String?>(),
-              nullable: true,
-            ),
-          },
-          call:
-              (
-                _is.Session session,
-                Map<String, dynamic> params,
-              ) async => (endpoints['emailIdp'] as _iuc1hd5t.EmailIdpEndpoint)
-                  .finishOtpRegistration(
-                    session,
-                    otpLoginToken: params['otpLoginToken'],
-                    password: params['password'],
-                  ),
-        ),
         'login': _is.MethodConnector(
           name: 'login',
           params: {
-            'email': _is.ParameterDescription(
-              name: 'email',
+            'username': _is.ParameterDescription(
+              name: 'username',
               type: _is.getType<String>(),
               nullable: false,
             ),
@@ -175,14 +87,14 @@ class Endpoints extends _is.EndpointDispatch {
                 _is.Session session,
                 Map<String, dynamic> params,
               ) async =>
-                  (endpoints['emailIdp'] as _iuc1hd5t.EmailIdpEndpoint).login(
+                  (endpoints['account'] as _iuc1hd5t.AccountEndpoint).login(
                     session,
-                    email: params['email'],
-                    password: params['password'],
+                    params['username'],
+                    params['password'],
                   ),
         ),
-        'startRegistration': _is.MethodConnector(
-          name: 'startRegistration',
+        'startLink': _is.MethodConnector(
+          name: 'startLink',
           params: {
             'email': _is.ParameterDescription(
               name: 'email',
@@ -194,42 +106,27 @@ class Endpoints extends _is.EndpointDispatch {
               (
                 _is.Session session,
                 Map<String, dynamic> params,
-              ) async => (endpoints['emailIdp'] as _iuc1hd5t.EmailIdpEndpoint)
-                  .startRegistration(
+              ) async =>
+                  (endpoints['account'] as _iuc1hd5t.AccountEndpoint).startLink(
                     session,
-                    email: params['email'],
+                    params['email'],
                   ),
         ),
-        'verifyRegistrationCode': _is.MethodConnector(
-          name: 'verifyRegistrationCode',
+        'register': _is.MethodConnector(
+          name: 'register',
           params: {
-            'accountRequestId': _is.ParameterDescription(
-              name: 'accountRequestId',
-              type: _is.getType<_is.UuidValue>(),
-              nullable: false,
-            ),
-            'verificationCode': _is.ParameterDescription(
-              name: 'verificationCode',
+            'fullName': _is.ParameterDescription(
+              name: 'fullName',
               type: _is.getType<String>(),
               nullable: false,
             ),
-          },
-          call:
-              (
-                _is.Session session,
-                Map<String, dynamic> params,
-              ) async => (endpoints['emailIdp'] as _iuc1hd5t.EmailIdpEndpoint)
-                  .verifyRegistrationCode(
-                    session,
-                    accountRequestId: params['accountRequestId'],
-                    verificationCode: params['verificationCode'],
-                  ),
-        ),
-        'finishRegistration': _is.MethodConnector(
-          name: 'finishRegistration',
-          params: {
-            'registrationToken': _is.ParameterDescription(
-              name: 'registrationToken',
+            'username': _is.ParameterDescription(
+              name: 'username',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'email': _is.ParameterDescription(
+              name: 'email',
               type: _is.getType<String>(),
               nullable: false,
             ),
@@ -238,23 +135,43 @@ class Endpoints extends _is.EndpointDispatch {
               type: _is.getType<String>(),
               nullable: false,
             ),
+            'confirmation': _is.ParameterDescription(
+              name: 'confirmation',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'linkRequest': _is.ParameterDescription(
+              name: 'linkRequest',
+              type: _is.getType<_is.UuidValue?>(),
+              nullable: true,
+            ),
+            'code': _is.ParameterDescription(
+              name: 'code',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
           },
           call:
               (
                 _is.Session session,
                 Map<String, dynamic> params,
-              ) async => (endpoints['emailIdp'] as _iuc1hd5t.EmailIdpEndpoint)
-                  .finishRegistration(
+              ) async =>
+                  (endpoints['account'] as _iuc1hd5t.AccountEndpoint).register(
                     session,
-                    registrationToken: params['registrationToken'],
-                    password: params['password'],
+                    params['fullName'],
+                    params['username'],
+                    params['email'],
+                    params['password'],
+                    params['confirmation'],
+                    params['linkRequest'],
+                    params['code'],
                   ),
         ),
-        'startPasswordReset': _is.MethodConnector(
-          name: 'startPasswordReset',
+        'requestReset': _is.MethodConnector(
+          name: 'requestReset',
           params: {
-            'email': _is.ParameterDescription(
-              name: 'email',
+            'identifier': _is.ParameterDescription(
+              name: 'identifier',
               type: _is.getType<String>(),
               nullable: false,
             ),
@@ -263,72 +180,11 @@ class Endpoints extends _is.EndpointDispatch {
               (
                 _is.Session session,
                 Map<String, dynamic> params,
-              ) async => (endpoints['emailIdp'] as _iuc1hd5t.EmailIdpEndpoint)
-                  .startPasswordReset(
+              ) async => (endpoints['account'] as _iuc1hd5t.AccountEndpoint)
+                  .requestReset(
                     session,
-                    email: params['email'],
+                    params['identifier'],
                   ),
-        ),
-        'verifyPasswordResetCode': _is.MethodConnector(
-          name: 'verifyPasswordResetCode',
-          params: {
-            'passwordResetRequestId': _is.ParameterDescription(
-              name: 'passwordResetRequestId',
-              type: _is.getType<_is.UuidValue>(),
-              nullable: false,
-            ),
-            'verificationCode': _is.ParameterDescription(
-              name: 'verificationCode',
-              type: _is.getType<String>(),
-              nullable: false,
-            ),
-          },
-          call:
-              (
-                _is.Session session,
-                Map<String, dynamic> params,
-              ) async => (endpoints['emailIdp'] as _iuc1hd5t.EmailIdpEndpoint)
-                  .verifyPasswordResetCode(
-                    session,
-                    passwordResetRequestId: params['passwordResetRequestId'],
-                    verificationCode: params['verificationCode'],
-                  ),
-        ),
-        'finishPasswordReset': _is.MethodConnector(
-          name: 'finishPasswordReset',
-          params: {
-            'finishPasswordResetToken': _is.ParameterDescription(
-              name: 'finishPasswordResetToken',
-              type: _is.getType<String>(),
-              nullable: false,
-            ),
-            'newPassword': _is.ParameterDescription(
-              name: 'newPassword',
-              type: _is.getType<String>(),
-              nullable: false,
-            ),
-          },
-          call:
-              (
-                _is.Session session,
-                Map<String, dynamic> params,
-              ) async => (endpoints['emailIdp'] as _iuc1hd5t.EmailIdpEndpoint)
-                  .finishPasswordReset(
-                    session,
-                    finishPasswordResetToken:
-                        params['finishPasswordResetToken'],
-                    newPassword: params['newPassword'],
-                  ),
-        ),
-        'hasAccount': _is.MethodConnector(
-          name: 'hasAccount',
-          params: {},
-          call:
-              (
-                _is.Session session,
-                Map<String, dynamic> params,
-              ) async => (endpoints['emailIdp'] as _iuc1hd5t.EmailIdpEndpoint)
-                  .hasAccount(session),
         ),
       },
     );
@@ -387,6 +243,45 @@ class Endpoints extends _is.EndpointDispatch {
       name: 'recovery',
       endpoint: endpoints['recovery']!,
       methodConnectors: {
+        'organizations': _is.MethodConnector(
+          name: 'organizations',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['recovery'] as _i6i0fc1w.RecoveryEndpoint)
+                  .organizations(session),
+        ),
+        'createOrganization': _is.MethodConnector(
+          name: 'createOrganization',
+          params: {
+            'name': _is.ParameterDescription(
+              name: 'name',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['recovery'] as _i6i0fc1w.RecoveryEndpoint)
+                  .createOrganization(
+                    session,
+                    params['name'],
+                  ),
+        ),
+        'overview': _is.MethodConnector(
+          name: 'overview',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['recovery'] as _i6i0fc1w.RecoveryEndpoint)
+                  .overview(session),
+        ),
         'create': _is.MethodConnector(
           name: 'create',
           params: {
@@ -416,6 +311,68 @@ class Endpoints extends _is.EndpointDispatch {
                     params['name'],
                     params['names'],
                     params['start'],
+                  ),
+        ),
+        'host': _is.MethodConnector(
+          name: 'host',
+          params: {
+            'organization': _is.ParameterDescription(
+              name: 'organization',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'name': _is.ParameterDescription(
+              name: 'name',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'names': _is.ParameterDescription(
+              name: 'names',
+              type: _is.getType<List<String>>(),
+              nullable: false,
+            ),
+            'assignments': _is.ParameterDescription(
+              name: 'assignments',
+              type: _is.getType<List<String>>(),
+              nullable: false,
+            ),
+            'start': _is.ParameterDescription(
+              name: 'start',
+              type: _is.getType<DateTime>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['recovery'] as _i6i0fc1w.RecoveryEndpoint).host(
+                    session,
+                    params['organization'],
+                    params['name'],
+                    params['names'],
+                    params['assignments'],
+                    params['start'],
+                  ),
+        ),
+        'requestSeat': _is.MethodConnector(
+          name: 'requestSeat',
+          params: {
+            'code': _is.ParameterDescription(
+              name: 'code',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['recovery'] as _i6i0fc1w.RecoveryEndpoint)
+                  .requestSeat(
+                    session,
+                    params['code'],
                   ),
         ),
         'update': _is.MethodConnector(

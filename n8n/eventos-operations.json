@@ -29,7 +29,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "const b=$input.first().json.body;\nconst valid=Number.isSafeInteger(b.eventId)&&b.eventId>0&&Number.isInteger(b.version)&&b.version>=0&&Number.isSafeInteger(b.at)&&b.operationId===[b.eventId,b.version,b.kind,b.at,b.index===null?'null':b.index].join('-');\nconst indices=a=>Array.isArray(a)&&a.every(i=>Number.isInteger(i)&&i>=0&&i<5);\nlet route=0;\nif(valid)switch(b.kind){\n case 'task_completed': if(indices(b.ready)&&indices(b.waiting)&&!b.ready.some(i=>b.waiting.includes(i)))route=b.ready.length?1:2;break;\n case 'incident_reported':if(indices(b.impact))route=3;break;\n case 'proposed':if(b.feasibility==='complete')route=4;break;\n case 'replanning_infeasible':route=b.feasibility==='partial'?5:6;break;\n case 'committed':route=7;break;\n case 'report_generated':if(b.metrics&&Number.isInteger(b.metrics.completed)&&b.metrics.completed+b.metrics.unresolved===b.metrics.activities)route=b.metrics.unresolved||b.metrics.openIssues?8:9;break;\n case 'email_approved':if(b.approved===true&&typeof b.to==='string'&&/^[^\\s@,;<>]+@[^\\s@,;<>]+\\.[^\\s@,;<>]+$/.test(b.to)&&typeof b.message==='string'&&b.message.length<600)route=10;break;\n}\nreturn [{json:{...b,route}}];"
+        "jsCode": "const b=$input.first().json.body;\nconst valid=Number.isSafeInteger(b.eventId)&&b.eventId>0&&Number.isInteger(b.version)&&b.version>=0&&Number.isSafeInteger(b.at)&&b.operationId===[b.eventId,b.version,b.kind,b.at,b.index===null?'null':b.index].join('-');\nconst indices=a=>Array.isArray(a)&&a.every(i=>Number.isInteger(i)&&i>=0&&i<100);\nlet route=0;\nif(valid)switch(b.kind){\n case 'task_completed': if(indices(b.ready)&&indices(b.waiting)&&!b.ready.some(i=>b.waiting.includes(i)))route=b.ready.length?1:2;break;\n case 'incident_reported':if(indices(b.impact))route=3;break;\n case 'related_report':if(indices([b.index])&&Number.isInteger(b.score)&&b.score>=0&&b.score<=100)route=11;break;\n case 'priority_increased':if(indices([b.index])&&Number.isInteger(b.score)&&b.score>=0&&b.score<=100)route=12;break;\n case 'staff_reassigned':if(indices([b.index])&&indices([b.staff]))route=13;break;\n case 'incident_escalated':if(indices([b.index])&&Number.isInteger(b.score)&&b.score>=0&&b.score<=100)route=14;break;\n case 'proposed':if(b.feasibility==='complete')route=4;break;\n case 'replanning_infeasible':route=b.feasibility==='partial'?5:6;break;\n case 'committed':route=7;break;\n case 'report_generated':if(b.metrics&&Number.isInteger(b.metrics.completed)&&b.metrics.completed+b.metrics.unresolved===b.metrics.activities)route=b.metrics.unresolved||b.metrics.openIssues?8:9;break;\n case 'email_approved':if(b.approved===true&&typeof b.to==='string'&&/^[^\\s@,;<>]+@[^\\s@,;<>]+\\.[^\\s@,;<>]+$/.test(b.to)&&typeof b.message==='string'&&b.message.length<600)route=10;break;\n}\nreturn [{json:{...b,route}}];"
       }
     },
     {
@@ -43,7 +43,7 @@
       ],
       "parameters": {
         "mode": "expression",
-        "numberOutputs": 11,
+        "numberOutputs": 15,
         "output": "={{ $json.route }}"
       }
     },
@@ -227,6 +227,58 @@
       "parameters": {
         "jsCode": "const {eventId, version, operationId}=$('Validate and route').first().json;\nconst r=$input.first().json;\nconst action=r.statusCode===200&&r.body?.id?'provider_accepted':r.statusCode>=400&&r.statusCode<500&&r.statusCode!==429?'permanent_failure':null;\nreturn [{json:{eventId,version,operationId,action}}];"
       }
+    },
+    {
+      "id": "op-related_report",
+      "name": "append evidence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        1100
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, operationId, ready}=$input.first().json;\nreturn [{json:{eventId,version,operationId,action:'append_evidence',}}];"
+      }
+    },
+    {
+      "id": "op-priority_increased",
+      "name": "refresh queue",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        1270
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, operationId, ready}=$input.first().json;\nreturn [{json:{eventId,version,operationId,action:'refresh_queue',}}];"
+      }
+    },
+    {
+      "id": "op-staff_reassigned",
+      "name": "notify assignee",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        1440
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, operationId, ready}=$input.first().json;\nreturn [{json:{eventId,version,operationId,action:'notify_assignee',}}];"
+      }
+    },
+    {
+      "id": "op-incident_escalated",
+      "name": "alert organizer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        1610
+      ],
+      "parameters": {
+        "jsCode": "const {eventId, version, operationId, ready}=$input.first().json;\nreturn [{json:{eventId,version,operationId,action:'alert_organizer',}}];"
+      }
     }
   ],
   "connections": {
@@ -327,6 +379,34 @@
         [
           {
             "node": "Approved client email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "append evidence",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "refresh queue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "notify assignee",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "alert organizer",
             "type": "main",
             "index": 0
           }

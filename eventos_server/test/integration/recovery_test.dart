@@ -59,6 +59,57 @@ void main() {
       }
     });
     test(
+      'concurrent incident submissions serialize, retry and isolate memberships',
+      () async {
+        final first = id;
+        String bodyFor(String request) => jsonEncode({
+          'revision': 0,
+          'delay': 1,
+          'note': 'Outage $request',
+          'resource': 'Hall',
+          'subject': 'Lighting',
+          'request': request,
+        });
+        Future<String> submit(String key) async {
+          try {
+            final result = await act(a, 'blockTask', 0, 0, bodyFor(key));
+            expect(result, startsWith('{'));
+            return key;
+          } on IncidentCooldown catch (error) {
+            expect(error.remainingSeconds, inInclusiveRange(1, 120));
+            return 'limited';
+          }
+        }
+
+        final results = await Future.wait([submit('one'), submit('two')]);
+        expect(results.where((x) => x == 'limited'), hasLength(1));
+        final winner = results.firstWhere((x) => x != 'limited');
+        expect(await submit(winner), winner);
+        expect((await read())['incidents'].single['total'], 1);
+        expect(await act(a, 'emergency', 0, 1, 'urgent'), 'denied');
+        expect(await act(b, 'incidentPolicy', 0, 0, '{}'), 'denied');
+        expect(
+          await act(owner, 'emergency', 0, 1, 'safety review'),
+          startsWith('{'),
+        );
+        final next = DateTime.now().toUtc().add(const Duration(days: 1));
+        final other = await api.create(c, 'Private event', ['X', 'Y'], next);
+        final second = await api.create(owner, 'Second', ['A', 'B'], next);
+        List<int> ids(String response) =>
+            (jsonDecode(response) as List).map((e) => e['id'] as int).toList();
+        expect(ids(await api.overview(owner)), containsAll([first, second]));
+        expect(ids(await api.overview(owner)), isNot(contains(other)));
+        expect(ids(await api.overview(a)), isNot(contains(second)));
+        expect(await api.update(owner, other, 'read', 0, 0, ''), 'denied');
+        id = second;
+        await act(a, 'join', 0, 0, (await read())['people'][0]['invite']);
+        expect(await submit(winner), winner);
+        expect((await read())['incidents'].single['emergency'], isNull);
+        expect(ids(await api.overview(a)), containsAll([first, second]));
+        expect((await api.overview(a)), isNot(contains('Outage')));
+      },
+    );
+    test(
       'staff incident through authorized recovery, execution and private report',
       () async {
         final tasks = (await read())['tasks'];
@@ -354,13 +405,110 @@ void main() {
         expect(state['audit'].toString(), contains('acknowledgment_changed'));
       },
     );
+    // Explicit opt-in only. The ordinary test suite must never call n8n Cloud.
+    final probe = Platform.environment['EVENTOS_N8N_PROBE'];
+    final local = Platform.environment['EVENTOS_N8N_KEY'] == 'local-check';
+    if (local || probe == 'live') {
+      void receipt(Map<String, dynamic> state, String detail) {
+        final matches = (state['audit'] as List).where(
+          (e) => e['kind'] == 'workflow_result' && e['detail'] == detail,
+        );
+        expect(matches.length, 1, reason: 'Event $id expected $detail');
+      }
+
+      test(
+        'n8n incident, duplicate, correlation, priority and escalation',
+        () async {
+          final issue = {
+            'revision': 0,
+            'resource': 'Hall',
+            'subject': 'Audio',
+            'delay': 1,
+            'note': 'Synthetic outage',
+            'request': 'first',
+          };
+          await act(a, 'blockTask', 0, 0, jsonEncode(issue));
+          await act(a, 'blockTask', 0, 0, jsonEncode(issue));
+          final before = await read();
+          expect(before['incidents'].single['total'], 1);
+          receipt(before, 'incident_reported · request_review');
+          await act(
+            b,
+            'observe',
+            0,
+            0,
+            jsonEncode({
+              ...issue,
+              'request': 'second',
+              'revision': 1,
+              'incident': 1,
+              'kind': 'Blocker',
+              'note': 'Synthetic corroboration',
+            }),
+          );
+          receipt(await read(), 'priority_increased · refresh_queue');
+          await act(owner, 'emergency', 0, 1, 'Synthetic escalation');
+          final after = await read();
+          expect(after['incidents'].single['unique'], 2);
+          receipt(after, 'related_report · append_evidence');
+          receipt(after, 'incident_escalated · alert_organizer');
+        },
+      );
+      for (final blocked in [false, true]) {
+        test('n8n authorized replan, infeasible=$blocked', () async {
+          await act(
+            a,
+            'report',
+            0,
+            0,
+            body(0, to: blocked ? 5 : 1, official: true),
+          );
+          expect((await read())['phase'], 'scheduled');
+          await act(owner, 'approveConflict', 0, 1, 'Synthetic approval');
+          final state = await read();
+          expect(state['engine'], 'n8n');
+          expect(state['phase'], blocked ? 'intervention' : 'draft');
+          expect(state['people'][0]['live'], 0);
+          expect(state['people'][0]['disrupted'], true);
+          if (!blocked) expect(state['people'][0]['offer'], 3);
+          receipt(
+            state,
+            blocked
+                ? 'replanning_infeasible · manual_intervention'
+                : 'proposed · seek_approval',
+          );
+        });
+      }
+      test('n8n post-event review', () async {
+        for (final (i, actor) in [a, b, c].indexed) {
+          await act(actor, 'startTask', 0, i, '{"revision":0}');
+          await act(actor, 'finishTask', 0, i, '{"revision":1}');
+        }
+        await act(owner, 'finishEvent');
+        final state = await read();
+        expect(state['performance']['completed'], 3);
+        expect(state['performance']['review'], 'final_review');
+        receipt(state, 'report_generated · final_review');
+      });
+    }
     test('11 local recovery survives unavailable orchestration', () async {
       await act(c, 'report', 0, 2, body(2, official: true));
       await act(owner, 'approveConflict', 0, 1, 'Verified');
       final state = await read();
       expect(state['engine'], 'Built-in');
-      if (Platform.environment['EVENTOS_N8N_KEY'] == 'local-check') {
+      if (local || probe == 'failure') {
+        expect(state['operationsEnabled'], true);
         expect(state['audit'].toString(), contains('workflow_fallback'));
+        if (probe == 'failure') {
+          expect(
+            (state['audit'] as List).any(
+              (e) =>
+                  e['kind'] == 'manual_escalation' &&
+                  e['detail'] == 'proposed · failed',
+            ),
+            isTrue,
+          );
+        }
       }
       expect(state['phase'], 'draft');
       expect(state['people'][2]['live'], 2);

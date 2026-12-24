@@ -7,9 +7,9 @@ Primary development uses **VS Code** and the **standalone Serverpod CLI (`4.2.0`
 ## Workspace Structure
 
 - `pubspec.yaml`: Root Dart workspace (`sdk: '^3.12.2'`) linking `eventos_client`, `eventos_server`, and `eventos_flutter`.
-- `eventos_server/`: Serverpod `4.2.0` backend (`lib/server.dart`, `lib/src/` domain/endpoints, `config/*.yaml`, `migrations/`, `test/`).
+- `eventos_server/`: Serverpod `4.2.0` backend (`lib/server.dart`, `lib/src/` domain/endpoints/models, `config/*.yaml`, `migrations/`, `test/`).
 - `eventos_client/`: Generated Serverpod client protocol package (`lib/src/protocol/`).
-- `eventos_flutter/`: Flutter frontend (`flutter: '^3.44.4'`), `Desk` UI in `lib/main.dart`, operations dialogs in `lib/operations.dart`, Softly theme in `lib/softly.dart`, client setup in `lib/client.dart`, and driver entrypoint in `lib/driver.dart`.
+- `eventos_flutter/`: Flutter frontend (`flutter: '^3.44.4'`), `Desk` UI in `lib/main.dart`, operations dialogs in `lib/operations.dart`, workspaces and flexible timelines in `lib/workspace.dart` and `lib/timeline.dart`, editorial print theme in `lib/print_theme.dart`, auth/policy screens in `lib/screens/`, client setup in `lib/client.dart`, and driver entrypoint in `lib/driver.dart`.
 - `n8n/`: Optional policy (`eventos-recovery.json`) and operations (`eventos-operations.json`) workflow exports plus offline contract harnesses (`check.cjs`, `check-operations.cjs`).
 
 ## Development Workflow (VS Code & Standalone Serverpod CLI)
@@ -102,10 +102,12 @@ Run the applicable checks after changes (from the package directory shown):
 ## EVENTOS Domain & Backend Policy Rules
 
 - **Walkthroughs:** See `DEMO.md` (policy-controlled recovery) and `OPERATIONS.md` (organizer & staff dashboards and jury demonstration).
-- **Locked Aggregate:** `RecoveryEvent` (`eventos_server/lib/src/recovery_event.spy.yaml`) stores owner identity (`owner`), schedule/task/incident/communication/performance state (`data`), and earliest active deadline (`expires`).
+- **Locked Aggregate & Models:** `RecoveryEvent` (`eventos_server/lib/src/recovery_event.spy.yaml`) stores owner identity (`owner`), schedule/task/incident/communication/performance/timeline state (`data`), and earliest active deadline (`expires`). Supporting `.spy.yaml` models cover `Organization`, `Handle`, `Attempt`, and `IncidentCooldown`.
 - **Core Modules:**
   - `eventos_server/lib/src/recovery.dart` (with `part`s `conflict_policy.dart`, `operations.dart`, `performance.dart`): single-room 15-minute slot planner, 2–5 participants, max 3 proposal versions, protection windows, task prerequisites, and metrics.
+  - `eventos_server/lib/src/timeline.dart`, `incidents.dart`, `membership.dart`, and `limits.dart`: flexible timelines, correlated incident priority & cooldowns, organization/event membership checks, and rate limits.
   - `eventos_server/lib/src/recovery_endpoint.dart`: `LockMode.forUpdate` PostgreSQL transactions, `RecoveryEndpoint` (`requireLogin => true`), and `AcknowledgmentEndpoint` (24-character per-assignment capability token).
+  - `eventos_server/lib/src/auth/email_idp_endpoint.dart` & `policy.dart`: `AccountEndpoint` for username/password login, registration, and linking existing email-code accounts without granting default event roles.
   - `eventos_server/lib/src/workflow.dart` & `lifecycle.dart`: outbound n8n dispatch and retry correlation.
   - `n8n/eventos-operations.json` (operations workflow) and `n8n/eventos-recovery.json` (policy workflow); see `n8n/README.md`.
 - **Non-negotiable backend invariants (never weaken or move to Flutter):**

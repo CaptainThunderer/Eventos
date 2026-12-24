@@ -17,9 +17,17 @@ import 'package:serverpod_auth_core_server/serverpod_auth_core_server.dart'
     as _iacs;
 import 'package:serverpod_auth_idp_server/serverpod_auth_idp_server.dart'
     as _iais;
+import 'attempt.dart' as _iyzrlzh2;
 import 'greetings/greeting.dart' as _izw8z7ou;
+import 'handle.dart' as _itvsp2n7;
+import 'incident_cooldown.dart' as _ijmmo8ht;
+import 'organization.dart' as _irjtvpke;
 import 'recovery_event.dart' as _ixitg5vo;
+export 'attempt.dart';
 export 'greetings/greeting.dart';
+export 'handle.dart';
+export 'incident_cooldown.dart';
+export 'organization.dart';
 export 'recovery_event.dart';
 
 class Protocol extends _is.DatabaseSerializationManager
@@ -35,9 +43,17 @@ class Protocol extends _is.DatabaseSerializationManager
       _is.ProtocolDeserialization.cached(
         this,
         types: const [
+          _is.getType<_iyzrlzh2.Attempt>,
           _is.getType<_izw8z7ou.Greeting>,
+          _is.getType<_itvsp2n7.Handle>,
+          _is.getType<_ijmmo8ht.IncidentCooldown>,
+          _is.getType<_irjtvpke.Organization>,
           _is.getType<_ixitg5vo.RecoveryEvent>,
+          _is.getType<_iyzrlzh2.Attempt?>,
           _is.getType<_izw8z7ou.Greeting?>,
+          _is.getType<_itvsp2n7.Handle?>,
+          _is.getType<_ijmmo8ht.IncidentCooldown?>,
+          _is.getType<_irjtvpke.Organization?>,
           _is.getType<_ixitg5vo.RecoveryEvent?>,
           _is.getType<List<String>>,
         ],
@@ -47,7 +63,11 @@ class Protocol extends _is.DatabaseSerializationManager
           _isp.Protocol.new,
         ],
         classNames: const [
+          'Attempt',
           'Greeting',
+          'Handle',
+          'IncidentCooldown',
+          'Organization',
           'RecoveryEvent',
         ],
       );
@@ -60,6 +80,185 @@ class Protocol extends _is.DatabaseSerializationManager
   ];
 
   static List<_isp.TableDefinition> get _ownTableDefinitions => [
+    _isp.TableDefinition(
+      name: 'event_attempt',
+      dartName: 'Attempt',
+      schema: 'public',
+      module: 'eventos',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int?',
+          columnDefault: 'serial',
+        ),
+        _isp.ColumnDefinition(
+          name: 'subject',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'since',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'hits',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+      ],
+      foreignKeys: [],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'event_attempt_unique',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'subject',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'event_handle',
+      dartName: 'Handle',
+      schema: 'public',
+      module: 'eventos',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int?',
+          columnDefault: 'serial',
+        ),
+        _isp.ColumnDefinition(
+          name: 'username',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'account',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'loginAddress',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'fullName',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'contact',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+      ],
+      foreignKeys: [],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'event_username_unique',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'username',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'event_account_unique',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'account',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'event_organization',
+      dartName: 'Organization',
+      schema: 'public',
+      module: 'eventos',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int?',
+          columnDefault: 'serial',
+        ),
+        _isp.ColumnDefinition(
+          name: 'owner',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'name',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'canonical',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+      ],
+      foreignKeys: [],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'event_organization_identity',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'owner',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'canonical',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
     _isp.TableDefinition(
       name: 'recovery_event',
       dartName: 'RecoveryEvent',
@@ -91,9 +290,28 @@ class Protocol extends _is.DatabaseSerializationManager
           isNullable: true,
           dartType: 'DateTime?',
         ),
+        _isp.ColumnDefinition(
+          name: 'joinCode',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
       ],
       foreignKeys: [],
       indexes: [
+        _isp.IndexDefinition(
+          indexName: 'recovery_join_code',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'joinCode',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
         _isp.IndexDefinition(
           indexName: 'recovery_expiry',
           tableSpace: null,
@@ -136,14 +354,39 @@ class Protocol extends _is.DatabaseSerializationManager
       }
     }
 
+    if (t == _iyzrlzh2.Attempt) {
+      return _iyzrlzh2.Attempt.fromJson(data) as T;
+    }
     if (t == _izw8z7ou.Greeting) {
       return _izw8z7ou.Greeting.fromJson(data) as T;
+    }
+    if (t == _itvsp2n7.Handle) {
+      return _itvsp2n7.Handle.fromJson(data) as T;
+    }
+    if (t == _ijmmo8ht.IncidentCooldown) {
+      return _ijmmo8ht.IncidentCooldown.fromJson(data) as T;
+    }
+    if (t == _irjtvpke.Organization) {
+      return _irjtvpke.Organization.fromJson(data) as T;
     }
     if (t == _ixitg5vo.RecoveryEvent) {
       return _ixitg5vo.RecoveryEvent.fromJson(data) as T;
     }
+    if (t == _is.getType<_iyzrlzh2.Attempt?>()) {
+      return (data != null ? _iyzrlzh2.Attempt.fromJson(data) : null) as T;
+    }
     if (t == _is.getType<_izw8z7ou.Greeting?>()) {
       return (data != null ? _izw8z7ou.Greeting.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_itvsp2n7.Handle?>()) {
+      return (data != null ? _itvsp2n7.Handle.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_ijmmo8ht.IncidentCooldown?>()) {
+      return (data != null ? _ijmmo8ht.IncidentCooldown.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_irjtvpke.Organization?>()) {
+      return (data != null ? _irjtvpke.Organization.fromJson(data) : null) as T;
     }
     if (t == _is.getType<_ixitg5vo.RecoveryEvent?>()) {
       return (data != null ? _ixitg5vo.RecoveryEvent.fromJson(data) : null)
@@ -167,7 +410,11 @@ class Protocol extends _is.DatabaseSerializationManager
 
   static String? getClassNameForType(Type type) {
     return switch (type) {
+      _iyzrlzh2.Attempt => 'Attempt',
       _izw8z7ou.Greeting => 'Greeting',
+      _itvsp2n7.Handle => 'Handle',
+      _ijmmo8ht.IncidentCooldown => 'IncidentCooldown',
+      _irjtvpke.Organization => 'Organization',
       _ixitg5vo.RecoveryEvent => 'RecoveryEvent',
       _ => null,
     };
@@ -183,8 +430,16 @@ class Protocol extends _is.DatabaseSerializationManager
     }
 
     switch (data) {
+      case _iyzrlzh2.Attempt():
+        return 'Attempt';
       case _izw8z7ou.Greeting():
         return 'Greeting';
+      case _itvsp2n7.Handle():
+        return 'Handle';
+      case _ijmmo8ht.IncidentCooldown():
+        return 'IncidentCooldown';
+      case _irjtvpke.Organization():
+        return 'Organization';
       case _ixitg5vo.RecoveryEvent():
         return 'RecoveryEvent';
     }
@@ -213,8 +468,20 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName is! String) {
       return super.deserializeByClassName(data);
     }
+    if (dataClassName == 'Attempt') {
+      return deserialize<_iyzrlzh2.Attempt>(data['data']);
+    }
     if (dataClassName == 'Greeting') {
       return deserialize<_izw8z7ou.Greeting>(data['data']);
+    }
+    if (dataClassName == 'Handle') {
+      return deserialize<_itvsp2n7.Handle>(data['data']);
+    }
+    if (dataClassName == 'IncidentCooldown') {
+      return deserialize<_ijmmo8ht.IncidentCooldown>(data['data']);
+    }
+    if (dataClassName == 'Organization') {
+      return deserialize<_irjtvpke.Organization>(data['data']);
     }
     if (dataClassName == 'RecoveryEvent') {
       return deserialize<_ixitg5vo.RecoveryEvent>(data['data']);
@@ -266,6 +533,12 @@ class Protocol extends _is.DatabaseSerializationManager
       }
     }
     switch (t) {
+      case _iyzrlzh2.Attempt:
+        return _iyzrlzh2.Attempt.t;
+      case _itvsp2n7.Handle:
+        return _itvsp2n7.Handle.t;
+      case _irjtvpke.Organization:
+        return _irjtvpke.Organization.t;
       case _ixitg5vo.RecoveryEvent:
         return _ixitg5vo.RecoveryEvent.t;
     }

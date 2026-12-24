@@ -1,0 +1,11 @@
+class: Attempt
+serverOnly: true
+table: event_attempt
+fields:
+  subject: String
+  since: DateTime
+  hits: int
+indexes:
+  event_attempt_unique:
+    fields: subject
+    unique: true

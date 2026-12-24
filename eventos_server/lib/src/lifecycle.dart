@@ -1,14 +1,19 @@
-import 'dart:io';
 import 'recovery.dart';
-import 'workflow.dart';
-
-bool get operationsEnabled => [
-  'EVENTOS_OPERATIONS_URL',
-  'EVENTOS_N8N_KEY',
-].every((key) => Platform.environment[key]?.isNotEmpty == true);
 
 /// Only explicitly approved, server-rendered public facts can enter this payload.
 String clientCopy(Recovery plan) {
+  if (plan.state['activities'] != null) {
+    final jobs =
+        Timeline(plan, 0).jobs.where((j) => j['status'] != 'cancelled').toList()
+          ..sort((a, b) => a['start'].compareTo(b['start']));
+    if (jobs.isEmpty) return '';
+    final finish = jobs
+        .map((a) => Timeline(plan, 0).end(a))
+        .reduce((a, b) => a > b ? a : b);
+    String stamp(int n) =>
+        DateTime.fromMillisecondsSinceEpoch(n, isUtc: true).toIso8601String();
+    return 'Official schedule · revision ${plan.state["official"]}. ${jobs.length} activities. First start ${stamp(jobs.first["start"])}. Planned finish ${stamp(finish)}.';
+  }
   final end = plan.people
       .map(
         (p) => plan.startAt(p['live']) + (taskOf(p)['minutes'] as int) * 60000,
@@ -36,6 +41,10 @@ Data? operationEvent(Recovery plan, int id, Data event) {
   final snap = plan.state['performance'];
   if (![
     'task_completed',
+    'related_report',
+    'priority_increased',
+    'staff_reassigned',
+    'incident_escalated',
     'incident_reported',
     'report_generated',
     'proposed',
@@ -64,6 +73,16 @@ Data? operationEvent(Recovery plan, int id, Data event) {
           if (!plan.prerequisites(j)) j,
       ],
     },
+    if (kind == 'staff_reassigned')
+      'staff': taskOf(plan.people[index])['staff'],
+    if ([
+      'related_report',
+      'priority_increased',
+      'incident_escalated',
+    ].contains(kind))
+      'score': plan.incidents.lastWhere(
+        (i) => i['index'] == index && i['outcome'] == 'review',
+      )['score'],
     if (kind == 'incident_reported') 'impact': plan.incidents.last['impact'],
     if (kind == 'proposed' || kind == 'replanning_infeasible')
       'feasibility': kind == 'proposed'
@@ -98,6 +117,10 @@ Data? operationEvent(Recovery plan, int id, Data event) {
 String expectedAction(Data event) => switch (event['kind']) {
   'task_completed' =>
     (event['ready'] as List).isEmpty ? 'wait' : 'release_ready',
+  'related_report' => 'append_evidence',
+  'priority_increased' => 'refresh_queue',
+  'staff_reassigned' => 'notify_assignee',
+  'incident_escalated' => 'alert_organizer',
   'incident_reported' => 'request_review',
   'report_generated' =>
     event['metrics']['unresolved'] == 0 && event['metrics']['openIssues'] == 0
@@ -115,15 +138,12 @@ String expectedAction(Data event) => switch (event['kind']) {
 
 Future<String> orchestrate(
   Data event, {
-  Future<String?> Function(Data)? send,
+  required Future<String?> Function(Data) send,
 }) async {
-  if (send == null && !operationsEnabled) return 'not configured';
   final expected = expectedAction(event);
   if (expected == 'invalid') return 'failed';
   for (var i = 0; i < 2; i++) {
-    final answer = await (send != null
-        ? send(event)
-        : dispatch(event, url: Platform.environment['EVENTOS_OPERATIONS_URL']));
+    final answer = await send(event);
     if (answer == expected) return expected;
     if (answer != null) break;
   }

@@ -58,7 +58,11 @@ extension Operations on Recovery {
         startAt(0) <= now ||
         name.isEmpty ||
         name.length > 40 ||
-        people.any((p) => p['name'] == name || taskOf(p)['started'] != null)) {
+        people.any(
+          (p) =>
+              normalized(p['name']) == normalized(name) ||
+              taskOf(p)['started'] != null,
+        )) {
       return 'invalid';
     }
     final person = <String, dynamic>{
@@ -151,6 +155,7 @@ extension Operations on Recovery {
         staff is! int ||
         staff < 0 ||
         staff >= people.length ||
+        people[staff]['inactive'] == true ||
         input['fixed'] is! bool ||
         ![
           'minutes',
@@ -222,6 +227,9 @@ extension Operations on Recovery {
 
   String execute(int i, String action, Data input, String actor, int now) {
     final p = people[i], t = taskOf(p);
+    if (['blockTask', 'delayTask', 'observe'].contains(action)) {
+      return submitIncident(i, action, input, actor, now);
+    }
     if (!assigned(i, actor)) return 'denied';
     if (input['revision'] != t['revision']) return 'stale';
     if (t['status'] == 'completed' || p['disrupted']) return 'invalid';
@@ -243,44 +251,7 @@ extension Operations on Recovery {
       }
       refreshReady(now);
     } else {
-      if (!['scheduled', 'committed'].contains(phase) ||
-          !['pending', 'ready', 'in progress'].contains(t['status'])) {
-        return 'invalid';
-      }
-      final note = input['note'], delay = input['delay'];
-      if (note is! String ||
-          note.trim().isEmpty ||
-          note.length > 300 ||
-          delay is! int ||
-          delay < 1 ||
-          delay > horizon) {
-        return 'invalid';
-      }
-      final until = min(horizon, (p['live'] as int) + delay);
-      final impacted = downstream(i);
-      final issue = <String, dynamic>{
-        'activity': t['title'],
-        'id': incidents.length + 1,
-        'index': i,
-        'at': now,
-        'actor': actor,
-        'version': version,
-        'slot': p['live'],
-        'until': until,
-        'note': note.trim(),
-        'impact': impacted,
-        'kind': action == 'delayTask' ? 'Delay' : 'Blocker',
-        'outcome': 'review',
-      };
-      (state['incidents'] as List).add(issue);
-      t['status'] = 'blocked';
-      record(
-        'incident_reported',
-        now,
-        person: p,
-        detail:
-            '$actor · ${issue["kind"]} · ${impacted.length} dependent activities',
-      );
+      return 'invalid';
     }
     t['revision']++;
     return 'ok';
@@ -393,7 +364,7 @@ extension Operations on Recovery {
     return 'ok';
   }
 
-  Data operationsView(String user, bool owner) {
+  Data operationsView(String user, bool owner, int now) {
     final load = List<int>.filled(people.length, 0);
     for (final p in people) {
       final t = taskOf(p);
@@ -404,6 +375,8 @@ extension Operations on Recovery {
         for (final (i, p) in people.indexed)
           {
             ...taskOf(p),
+            if (p['disrupted'] && taskOf(p)['status'] != 'completed')
+              'status': 'disrupted',
             'index': i,
             'assigned': assigned(i, user),
             if (owner) 'recommended': recommendedStaff(i, load),
@@ -419,13 +392,17 @@ extension Operations on Recovery {
           },
       ],
       'workload': load,
-      'incidents': [
+      'incidents': queue(user, owner, now),
+      'incidentPolicy': incidentPolicy,
+      'observations': [
         for (final issue in incidents)
-          if (owner || issue['actor'] == user)
+          if (issue['outcome'] == 'review' &&
+              issue['publicSubject'] == true &&
+              now - issue['at'] <= 600000 &&
+              issue['version'] == version)
             {
-              for (final e in issue.entries)
-                if (owner || !['actor', 'reviewer'].contains(e.key))
-                  e.key: e.value,
+              for (final key in ['id', 'resource', 'subject', 'index', 'kind'])
+                key: issue[key],
             },
       ],
     };

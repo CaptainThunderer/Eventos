@@ -1,9 +1,13 @@
 import 'dart:convert';
 import 'dart:math';
+import 'generated/incident_cooldown.dart';
 
 part 'conflict_policy.dart';
 part 'operations.dart';
+part 'incidents.dart';
 part 'performance.dart';
+part 'membership.dart';
+part 'timeline.dart';
 
 typedef Data = Map<String, dynamic>;
 
@@ -102,19 +106,25 @@ class Recovery {
   int get version => state['version'];
   String get phase => state['phase'];
   final events = <Data>[];
-  static Recovery setup(String name, List<String> names, int start) {
+  static Recovery setup(
+    String name,
+    List<String> names,
+    int start, {
+    bool flexible = false,
+  }) {
     if (name.trim().isEmpty ||
         name.length > 80 ||
-        names.length < 2 ||
-        names.length > 5 ||
+        names.length < (flexible ? 1 : 2) ||
+        names.length > (flexible ? 100 : 5) ||
         names.any((n) => n.trim().isEmpty || n.length > 40) ||
-        names.toSet().length != names.length) {
+        names.map(normalized).toSet().length != names.length) {
       throw ArgumentError('Check event and participant names');
     }
     return Recovery({
       'name': name,
       'start': start,
-      'phase': 'scheduled',
+      'phase': flexible ? 'committed' : 'scheduled',
+      if (flexible) ...{'activities': <Data>[], 'outages': <Data>[]},
       'version': 0,
       'audit': [],
       'preserved': 0,
@@ -378,12 +388,16 @@ class Recovery {
             'communications',
             'performance',
             'incidents',
+            'lastIncident',
+            'applicants',
+            'organization',
+            'organizationId',
             'options',
             'partial',
           ].contains(e.key))
             e.key: e.value,
       },
-      ...operationsView(user, owner),
+      ...operationsView(user, owner, now),
       if (owner) ...{
         'clientEmail': state['clientEmail'],
         'communications': state['communications'],
@@ -435,7 +449,13 @@ class Recovery {
             'live': p['live'],
             'disrupted': p['disrupted'],
             'mine': p['user'] == user,
-            if (owner && p['user'] == null) 'invite': p['invite'],
+            'inactive': p['inactive'] == true,
+            if (owner) 'blocked': p['blocked'],
+            if (owner &&
+                p['user'] == null &&
+                p['inactive'] != true &&
+                !finished)
+              'invite': p['invite'],
             if (visible && p['disrupted'] && state['problem'] == null)
               'offer': p['offer'],
             'status': visible || !p['disrupted'] || p['status'] == 'accepted'

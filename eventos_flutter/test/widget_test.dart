@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:eventos/client.dart';
 import 'package:eventos/main.dart';
-import 'package:eventos/softly.dart';
+import 'package:eventos/print_theme.dart';
 import 'package:eventos_client/eventos_client.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -13,6 +13,11 @@ class _Client extends Fake implements Client {
 }
 
 class _Api extends Fake implements EndpointRecovery {
+  @override
+  Future<String> overview() async => '[]';
+  @override
+  Future<List<String>> organizations() async => [];
+  bool flexible = false;
   bool owner = false;
   bool operations = false;
   final calls = <(int, String, int, int)>[];
@@ -28,6 +33,7 @@ class _Api extends Fake implements EndpointRecovery {
     final reported = action == 'report';
     return jsonEncode({
       'name': 'Finals',
+      if (flexible) ...{'activities': [], 'traces': [], 'applicants': []},
       'phase': operations ? 'scheduled' : 'open',
       'horizon': 6,
       'official': 0,
@@ -110,10 +116,97 @@ void main() {
     client = app;
   });
   setUp(() {
+    app.recovery.flexible = false;
     app.recovery.owner = false;
     app.recovery.operations = false;
     app.recovery.calls.clear();
   });
+  testWidgets(
+    'organizer can discover scheduling, reporting and email without a recipient',
+    (tester) async {
+      app.recovery
+        ..owner = true
+        ..operations = true
+        ..flexible = true;
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: printTheme(),
+          home: const Scaffold(body: Desk()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Join an event'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '17/private');
+      await tester.tap(find.text('Join event'));
+      await tester.pumpAndSettle();
+      expect(find.text('Report Disruption'), findsOneWidget);
+      await tester.tap(find.text('Add activity'));
+      await tester.pumpAndSettle();
+      expect(find.text('Duration in minutes'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Report Disruption'));
+      await tester.pumpAndSettle();
+      expect(find.text('Next 15 minutes'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Report'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit preference'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('INCIDENT INTELLIGENCE'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('INCIDENT INTELLIGENCE'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  for (final size in [
+    const Size(390, 844),
+    const Size(768, 1024),
+    const Size(1280, 800),
+    const Size(1440, 900),
+    const Size(1920, 1080),
+  ]) {
+    testWidgets('Host, scroll, navigate, open tasks at $size', (tester) async {
+      app.recovery
+        ..owner = true
+        ..operations = true;
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: printTheme(),
+          home: const Scaffold(body: Desk()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Finder nav(String text) =>
+          size.width == 768 ? find.byTooltip(text) : find.text(text);
+      await tester.tap(nav('Host an event'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+        isEmpty,
+      );
+      await tester.ensureVisible(find.text('Create schedule'));
+      await tester.pumpAndSettle();
+      expect(find.text('Create schedule').hitTestable(), findsOneWidget);
+      await tester.tap(nav('Join an event'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '17/private');
+      await tester.tap(find.text('Join event'));
+      await tester.pumpAndSettle();
+      expect(find.text('Task 0'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
   for (final owner in [true, false]) {
     testWidgets(
       owner
@@ -130,12 +223,14 @@ void main() {
         addTearDown(() => tester.binding.setSurfaceSize(null));
         await tester.pumpWidget(
           MaterialApp(
-            theme: softly(),
+            theme: printTheme(),
             home: const Scaffold(body: Desk()),
           ),
         );
+        await tester.tap(find.text('Join an event'));
+        await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField).first, '17/private');
-        await tester.tap(find.text('Open event'));
+        await tester.tap(find.text('Join event'));
         await tester.pumpAndSettle();
         expect(find.text('Task 0'), findsOneWidget);
         if (owner) {
@@ -167,12 +262,15 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(360, 740));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(const MaterialApp(home: Scaffold(body: Desk())));
+      await tester.tap(find.text('Join an event'));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).first, '17/private');
-      await tester.tap(find.text('Open event'));
+      await tester.tap(find.text('Join event'));
       await tester.pumpAndSettle();
       expect(find.text('Approve & circulate'), findsNothing);
       expect(find.text('Acknowledge assignment'), findsOneWidget);
       await tester.ensureVisible(find.text('Report scheduling conflict'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Report scheduling conflict'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Submit report'));

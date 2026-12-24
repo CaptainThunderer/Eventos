@@ -1,0 +1,11 @@
+class: Organization
+serverOnly: true
+table: event_organization
+fields:
+  owner: String
+  name: String
+  canonical: String
+indexes:
+  event_organization_identity:
+    fields: owner, canonical
+    unique: true

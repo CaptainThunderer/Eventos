@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:eventos_client/eventos_client.dart' show IncidentCooldown;
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:serverpod_auth_idp_flutter/serverpod_auth_idp_flutter.dart';
 import 'client.dart';
 import 'screens/sign_in_screen.dart';
-import 'softly.dart';
+import 'print_theme.dart';
 part 'operations.dart';
+part 'workspace.dart';
+part 'timeline.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,23 +26,9 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     title: 'EVENTOS',
-    theme: softly(),
-    home: Scaffold(
-      appBar: AppBar(title: const Brand(), centerTitle: true),
-      body: const SafeArea(
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: IgnorePointer(
-                child: RepaintBoundary(
-                  child: CustomPaint(painter: PaperGrain()),
-                ),
-              ),
-            ),
-            Positioned.fill(child: SignInScreen(child: Desk())),
-          ],
-        ),
-      ),
+    theme: printTheme(),
+    home: const Scaffold(
+      body: SafeArea(child: SignInScreen(child: Desk())),
     ),
   );
 }
@@ -51,8 +40,32 @@ class Desk extends StatefulWidget {
 }
 
 class _DeskState extends State<Desk> {
-  final name = TextEditingController(text: 'Design finals');
-  final roster = TextEditingController(text: 'Asha, Ravi, Mira');
+  final name = TextEditingController(), organization = TextEditingController();
+  final rosters = {
+    'Custom': TextEditingController(),
+    for (final role in examples.keys) role: TextEditingController(),
+  };
+  List<Data>? events;
+  List<String> ownedOrganizations = const [];
+  String home = 'Events', filter = 'All', group = 'All organizations';
+  bool loading = false;
+  void change(VoidCallback action) {
+    if (mounted) setState(action);
+  }
+
+  void leave([String page = 'Events']) {
+    change(() {
+      generation++;
+      id = null;
+      data = null;
+      offline = false;
+      reason.clear();
+      home = page;
+      code.clear();
+    });
+    if (page == 'Events') loadEvents();
+  }
+
   final code = TextEditingController();
   final reason = TextEditingController();
   DateTime start = DateTime.now()
@@ -69,15 +82,18 @@ class _DeskState extends State<Desk> {
   @override
   void initState() {
     super.initState();
+    loadEvents();
     timer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (data != null && !busy) send('read', quiet: true);
+      if (data != null && data!['finishedAt'] == null && !busy) {
+        send('read', quiet: true);
+      }
     });
   }
 
   @override
   void dispose() {
     timer.cancel();
-    for (final c in [name, roster, code, reason]) {
+    for (final c in [name, organization, ...rosters.values, code, reason]) {
       c.dispose();
     }
     super.dispose();
@@ -100,22 +116,64 @@ class _DeskState extends State<Desk> {
     if (!quiet) setState(() => busy = true);
     try {
       if (action == 'create') {
-        final names = roster.text.split(',').map((s) => s.trim()).toList();
-        if (names.length < 2 ||
-            names.length > 5 ||
-            names.toSet().length != names.length ||
-            names.contains('') ||
-            name.text.trim().isEmpty ||
-            !start.isAfter(DateTime.now())) {
-          message('Enter 2–5 unique names and a future start time.');
+        final names = <String>[], roles = <String>[];
+        for (final item in rosters.entries) {
+          for (final part in item.value.text.split(',')) {
+            final entry = part.trim().replaceAll(RegExp(r'\s+'), ' ');
+            if (entry.isEmpty) continue;
+            final bits = entry.split('|').map((v) => v.trim()).toList();
+            if (item.key == 'Custom' &&
+                (bits.length != 2 ||
+                    bits.any((v) => v.isEmpty || v.length > 40))) {
+              message('Enter Name | Role for each custom member.');
+              return;
+            }
+            names.add(item.key == 'Custom' ? bits.first : entry);
+            roles.add(item.key == 'Custom' ? bits.last : item.key);
+          }
+        }
+        if (names.map((n) => n.toLowerCase()).toSet().length != names.length) {
+          message('Each roster name must be unique, even across roles.');
           return;
         }
-        target = await client.recovery.create(
-          name.text.trim(),
+        if (names.isEmpty ||
+            names.length > 100 ||
+            names.any((n) => n.length > 40) ||
+            name.text.trim().isEmpty ||
+            organization.text.trim().isEmpty ||
+            !start.isAfter(DateTime.now())) {
+          message(
+            'Enter event and organization names, 1–100 people (40 characters each) and a future start.',
+          );
+          return;
+        }
+        target = await client.recovery.host(
+          organization.text,
+          name.text,
           names,
+          [for (final r in roles) "label:$r"],
           start.toUtc(),
         );
+        if (!mounted) return;
+        for (final c in [name, organization, ...rosters.values]) {
+          c.clear();
+        }
         action = 'read';
+      } else if (action == 'requestSeat') {
+        final status = await client.recovery.requestSeat(code.text);
+        if (!mounted) return;
+        message(switch (status) {
+          'member' => 'Already a member. Open this event from Events.',
+          'pending' =>
+            'Request pending. The organizer must approve your assignment.',
+          'limited' =>
+            'Too many attempts. Wait one minute before trying again.',
+          'full' => 'The request queue is full. Contact the organizer.',
+          _ =>
+            'Invalid, expired or revoked code. Ask the organizer for a current one.',
+        });
+        if (status == 'member' || status == 'pending') leave();
+        return;
       }
       final result = await client.recovery.update(
         target ?? id!,
@@ -126,8 +184,14 @@ class _DeskState extends State<Desk> {
       );
       if (!mounted || request != generation) return;
       if (!result.startsWith('{')) {
+        if (result == 'denied' && quiet) {
+          leave();
+          return;
+        }
         message(
-          result == 'unavailable'
+          result == 'limited'
+              ? 'Too many attempts. Please wait one minute.'
+              : result == 'unavailable'
               ? 'Service unavailable. You can continue manually.'
               : result == 'infeasible'
               ? 'No feasible recovery at that time. Check protected windows and dependencies.'
@@ -156,15 +220,25 @@ class _DeskState extends State<Desk> {
           'alternative',
           'commit',
           'disrupt',
+          'availability',
         ].contains(action)) {
           section = 1;
         }
-        if (['delayTask', 'blockTask'].contains(action)) section = 2;
+        if (['delayTask', 'blockTask'].contains(action) ||
+            action == 'timeline' && jsonDecode(detail)['op'] == 'outage') {
+          section = 2;
+        }
         count = count.clamp(1, (data!['people'] as List).length);
         offline = false;
         if (action == 'override') reason.clear();
         code.clear();
       });
+    } on IncidentCooldown catch (e) {
+      if (mounted) {
+        message(
+          'Wait ${e.remainingSeconds} seconds before reporting another incident for this event.',
+        );
+      }
     } catch (_) {
       if (mounted && request == generation) {
         if (quiet) {
@@ -182,7 +256,7 @@ class _DeskState extends State<Desk> {
 
   String time(int ms) {
     final d = DateTime.fromMillisecondsSinceEpoch(ms);
-    return '${d.day}/${d.month}  ${d.hour.toString().padLeft(2, "0")}:${d.minute.toString().padLeft(2, "0")}';
+    return '${d.day}/${d.month}/${d.year}  ${d.hour.toString().padLeft(2, "0")}:${d.minute.toString().padLeft(2, "0")}';
   }
 
   Widget panel(List<Widget> children, {bool dark = false, Color? tint}) =>
@@ -190,15 +264,9 @@ class _DeskState extends State<Desk> {
         margin: const EdgeInsets.only(bottom: 14),
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: tint ?? (dark ? sage : Colors.white),
-          boxShadow: const [
-            BoxShadow(
-              blurRadius: 22,
-              offset: Offset(0, 6),
-              color: Color(0x09292524),
-            ),
-          ],
-          borderRadius: BorderRadius.circular(28),
+          color: tint ?? (dark ? wash : stock),
+          border: Border.all(color: ink, width: 1.5),
+          boxShadow: const [BoxShadow(offset: Offset(3, 3), color: ink)],
         ),
         child: DefaultTextStyle.merge(
           style: TextStyle(
@@ -213,7 +281,7 @@ class _DeskState extends State<Desk> {
           ),
         ),
       );
-  Widget label(String s, {Color color = green}) => Text(
+  Widget label(String s, {Color color = ink}) => Text(
     s.toUpperCase(),
     style: TextStyle(
       fontWeight: FontWeight.w800,
@@ -224,89 +292,103 @@ class _DeskState extends State<Desk> {
   );
   Widget button(String s, VoidCallback tap) =>
       FilledButton(onPressed: busy ? null : tap, child: Text(s));
-  List<Widget> setup() => [
-    panel([
-      const Text(
-        'Behind the scenes',
-        style: TextStyle(
-          fontFamily: 'Reenie Beanie',
-          fontSize: 32,
-          color: green,
-        ),
+  Widget hostForm() => panel([
+    const Text('HOST AN EVENT', style: title),
+    gap,
+    const Text(
+      'Enter 1–100 roster names, separated by commas. All roles are optional. Edit custom labels and schedule activities independently after creation.',
+    ),
+    gap,
+    TextField(
+      controller: organization,
+      maxLength: 80,
+      decoration: const InputDecoration(
+        labelText: 'Organization name',
+        hintText: 'e.g. Off Grid Gaming',
       ),
-      gap,
-      const Text('Your event workspace', style: title),
-      const Text('Set the timeline, assign tasks and respond to changes.'),
-    ], dark: true),
-    panel([
-      label('Join or reopen'),
+    ),
+    if (organizations.isNotEmpty)
+      Wrap(
+        spacing: 6,
+        children: [
+          for (final org in organizations)
+            ActionChip(
+              label: Text(org),
+              onPressed: () => organization.text = org,
+            ),
+        ],
+      ),
+    gap,
+    TextField(
+      controller: name,
+      maxLength: 80,
+      decoration: const InputDecoration(
+        labelText: 'Event name',
+        hintText: 'e.g. BGMI Championship 2026',
+      ),
+    ),
+    for (final item in rosters.entries) ...[
       gap,
       TextField(
-        controller: code,
-        decoration: const InputDecoration(
-          labelText: 'Invitation or event number',
+        controller: item.value,
+        decoration: InputDecoration(
+          labelText: item.key == 'Custom'
+              ? 'Custom roster · Name | Role'
+              : '${item.key} names',
+          hintText:
+              examples[item.key] ?? 'Kai | Referee, Zoe | Network technician',
         ),
       ),
-      gap,
-      button('Open event', () {
-        final parts = code.text.trim().split('/');
-        final target = int.tryParse(parts.first);
-        if (target == null || parts.length > 2) {
-          message('Enter an event number or invitation.');
+    ],
+    gap,
+    OutlinedButton.icon(
+      icon: const Icon(Icons.calendar_month),
+      label: Text('Starts ${time(start.millisecondsSinceEpoch)}'),
+      onPressed: () async {
+        final date = await showDatePicker(
+          context: context,
+          initialDate: start,
+          firstDate: DateTime.now(),
+          lastDate: DateTime.now().add(const Duration(days: 365)),
+        );
+        if (date == null || !mounted) return;
+        final t = await showTimePicker(
+          context: context,
+          initialTime: TimeOfDay.fromDateTime(start),
+        );
+        if (t != null && mounted) {
+          setState(
+            () => start = date.copyWith(hour: t.hour, minute: t.minute),
+          );
+        }
+      },
+    ),
+    gap,
+    button('Create schedule', () => send('create')),
+    TextButton(
+      onPressed: () async {
+        if (await prompt(
+                  'Load sample names?',
+                  'Replace the current setup fields with an example. Nothing will be saved until you create the schedule.',
+                  '',
+                  'Load example',
+                ) ==
+                null ||
+            !mounted) {
           return;
         }
-        send(
-          parts.length == 2 ? 'join' : 'read',
-          target: target,
-          detail: parts.last,
-        );
-      }),
-    ]),
-    panel([
-      label('Create event'),
-      gap,
-      const Text(
-        'One room · 2–5 activities · 15-minute bookings. Enter one contact per activity. Assign staff after setup.',
-      ),
-      gap,
-      TextField(
-        controller: name,
-        decoration: const InputDecoration(labelText: 'Event name'),
-      ),
-      gap,
-      TextField(
-        controller: roster,
-        decoration: const InputDecoration(
-          labelText: 'Names, separated by commas',
-        ),
-      ),
-      gap,
-      OutlinedButton.icon(
-        icon: const Icon(Icons.calendar_month),
-        label: Text('Starts ${time(start.millisecondsSinceEpoch)}'),
-        onPressed: () async {
-          final date = await showDatePicker(
-            context: context,
-            initialDate: start,
-            firstDate: DateTime.now(),
-            lastDate: DateTime.now().add(const Duration(days: 365)),
-          );
-          if (date == null || !mounted) return;
-          final t = await showTimePicker(
-            context: context,
-            initialTime: TimeOfDay.fromDateTime(start),
-          );
-          if (t != null && mounted) {
-            setState(
-              () => start = date.copyWith(hour: t.hour, minute: t.minute),
-            );
-          }
-        },
-      ),
-      gap,
-      button('Create schedule', () => send('create')),
-    ]),
-  ];
+        organization.text = 'Off Grid Gaming';
+        name.text = 'BGMI Championship 2026';
+        for (final c in rosters.values) {
+          c.clear();
+        }
+        rosters['Participant']!.text = 'Aarav, Diya';
+        rosters['Judge']!.text = 'Priya Sharma';
+        rosters['Employee']!.text = 'Shyam';
+      },
+      child: const Text('Load demonstration data'),
+    ),
+  ]);
 
   Future<void> reportTime(Data d, int index, String Function(int) slot) async {
     final p = d['people'][index];
@@ -333,7 +415,7 @@ class _DeskState extends State<Desk> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${p["name"]} · ${proposed ? "Proposal" : "Official"} v${d["version"]}\n${slot(assigned)}',
+                  '${p["name"]} · ${proposed ? "Proposal" : "Official"} revision ${d["version"]}\n${slot(assigned)}',
                 ),
                 gap,
                 const Text('Conflict category'),
@@ -471,10 +553,12 @@ class _DeskState extends State<Desk> {
           'timeout': 'Review timed out',
           'stale': 'Superseded request',
         }[r['status']]!,
-        color: review ? coral : green,
+        color: review ? alert : ink,
       ),
       gap,
-      Text('${p["name"]} · ${r["role"]} · ${r["target"]} v${r["revision"]}'),
+      Text(
+        '${p["name"]} · ${r["role"]} · ${r["target"]} revision ${r["revision"]}',
+      ),
       Text('Reported time   ${slot(r["slot"])}'),
       Text(
         'Official   ${slot(p["live"])}${p["disrupted"] ? " · disrupted" : ""}',
@@ -517,17 +601,21 @@ class _DeskState extends State<Desk> {
       panel([
         label(
           'Event #$id   /   ${owner ? "Organizer" : "Staff"}',
-          color: mint,
+          color: muted,
         ),
         gap,
-        Text(d['name'], style: title),
-        Text('Official schedule · v${d["official"]}'),
+        Masthead(d['name'], urgent: d['problem'] != null),
+        Text(
+          d['official'] == 0
+              ? 'Original schedule'
+              : 'Official revision ${d['official']}',
+        ),
         Text(
           {
                 'scheduled': 'Live schedule',
-                'draft': 'Proposal v$v · Awaiting approval',
-                'open': 'Proposal v$v · Collecting responses',
-                'committed': 'Recovery v$v · Committed',
+                'draft': 'Proposal revision $v · Awaiting approval',
+                'open': 'Proposal revision $v · Collecting responses',
+                'committed': 'Recovery revision $v · Committed',
                 'intervention': 'Intervention required',
               }[phase] ??
               phase,
@@ -535,13 +623,13 @@ class _DeskState extends State<Desk> {
         if (open)
           Text(
             'Slots held until ${time(d["deadline"])}',
-            style: const TextStyle(color: mint),
+            style: const TextStyle(color: muted),
           ),
         if (d['engine'] != null) Text('Replanned via ${d["engine"]}'),
       ], dark: true),
       if (d['problem'] != null)
         panel([
-          label('Manual recovery required', color: coral),
+          label('Manual recovery required', color: alert),
           Text(d['problem']),
           if (d['partial'] != null) ...[
             gap,
@@ -552,6 +640,31 @@ class _DeskState extends State<Desk> {
               ),
           ],
           const Text('Review protection or validate another start in Tasks.'),
+        ]),
+      if (d['tasks'] != null)
+        panel([
+          label('Room timeline'),
+          gap,
+          for (final t in ([
+            ...d['tasks'],
+          ]..sort((a, b) => a['planned'].compareTo(b['planned'])))) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  TimeOfDay.fromDateTime(
+                    DateTime.fromMillisecondsSinceEpoch(t['planned']),
+                  ).format(context),
+                  style: mono,
+                ),
+                const SizedBox(width: 14),
+                Expanded(child: Text('${t['title']} · ${t['staffName']}')),
+                if (people[t['index']]['disrupted'])
+                  const Icon(Icons.warning_amber, color: alert),
+              ],
+            ),
+            const Divider(),
+          ],
         ]),
       for (final r in reports.reversed) requestPanel(d, r, slot),
       if (owner)
@@ -608,17 +721,13 @@ class _DeskState extends State<Desk> {
             Text(
               '${d["tasks"][i]["title"]}${d["tasks"][i]["fixed"] ? " · Protected" : ""}',
             ),
-          if (owner)
+          if (owner && p['inactive'] != true) seatControls(d, i, p),
+          if (owner && p['inactive'] != true)
             DropdownButton<String>(
               isExpanded: true,
               value: p['role'],
               items: [
-                for (final role in [
-                  'Participant',
-                  'Judge',
-                  'Speaker',
-                  'Coordinator',
-                ])
+                for (final role in examples.keys)
                   DropdownMenuItem(value: role, child: Text(role)),
               ],
               onChanged: busy
@@ -630,7 +739,7 @@ class _DeskState extends State<Desk> {
           Text(
             '${p["disrupted"] ? "Disrupted" : "Official"}   ${slot(p["live"])}',
             style: TextStyle(
-              color: p['disrupted'] ? coral : green,
+              color: p['disrupted'] ? alert : ink,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -702,7 +811,7 @@ class _DeskState extends State<Desk> {
         ]),
       if (owner && phase == 'draft')
         panel([
-          label('Approval · v$v'),
+          label('Approval · revision $v'),
           gap,
           const Text(
             'Circulate for acknowledgment. Review any conflicts before committing the schedule.',
@@ -742,7 +851,7 @@ class _DeskState extends State<Desk> {
               'No valid offer remains. Coordinate a new session with the affected people. Rejected or past times cannot be committed.',
             )
           else ...[
-            label('Organizer override', color: coral),
+            label('Organizer override', color: alert),
             gap,
             const Text(
               'Commit despite missing responses. The reason and your account ID will be recorded.',
@@ -793,7 +902,7 @@ class _DeskState extends State<Desk> {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(
-                    'v${e["version"]} · ${e["kind"].replaceAll("_", " ")}',
+                    'Revision ${e["version"]} · ${e["kind"].replaceAll("_", " ")}',
                   ),
                   subtitle: Text(
                     [
@@ -810,48 +919,5 @@ class _DeskState extends State<Desk> {
   }
 
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.topCenter,
-    child: ConstrainedBox(
-      constraints: BoxConstraints(
-        maxWidth: data?['owner'] == true && section == 0 ? 1080 : 660,
-      ),
-      child: ListView(
-        key: ValueKey((id, section)),
-        padding: const EdgeInsets.fromLTRB(16, 6, 16, 32),
-        children: [
-          Row(
-            children: [
-              if (data != null)
-                TextButton.icon(
-                  icon: const Icon(Icons.arrow_back),
-                  label: const Text('Events'),
-                  onPressed: busy
-                      ? null
-                      : () => setState(() {
-                          generation++;
-                          id = null;
-                          data = null;
-                          offline = false;
-                          reason.clear();
-                        }),
-                ),
-              const Spacer(),
-              TextButton(
-                onPressed: busy ? null : () => client.auth.signOutDevice(),
-                child: const Text('Sign out'),
-              ),
-            ],
-          ),
-          if (busy) const LinearProgressIndicator(),
-          if (offline)
-            const Text(
-              'Connection lost · retrying',
-              style: TextStyle(color: coral),
-            ),
-          if (data == null) ...setup() else ...dashboard(data!),
-        ],
-      ),
-    ),
-  );
+  Widget build(BuildContext context) => workspace();
 }

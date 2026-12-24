@@ -5,12 +5,14 @@ Serverpod `4.2.0` backend for **EVENTOS**, responsible for all authoritative sch
 ## Responsibilities & Structure
 
 - `lib/server.dart`: Bootstraps Serverpod, built-in auth (`JwtConfigFromPasswords`, `ServerpodCloudEmailIdpConfig`), web routes (`/assets/assets/config.json`, optional built Flutter `web/app`), fallback `DatabaseCloudStorage`, and the 10-second `startExpirySweep` background timer.
-- `lib/src/recovery_event.spy.yaml`: Locked PostgreSQL aggregate (`recovery_event` table with `owner`, JSON `data`, and `expires` index).
+- `lib/src/recovery_event.spy.yaml` & supporting `.spy.yaml` models (`attempt.spy.yaml`, `handle.spy.yaml`, `incident_cooldown.spy.yaml`, `organization.spy.yaml`): Locked PostgreSQL aggregate (`recovery_event` table with `owner`, JSON `data`, and `expires` index) plus account, handle, rate-limit, cooldown, and private organization tables.
 - `lib/src/recovery.dart` (with `part`s `conflict_policy.dart`, `operations.dart`, `performance.dart`):
   - Single-room 15-minute slot planner (`optimize`), 2–5 bookings, up to 3 proposal versions, and `Recovery.view()` field filtering.
   - `ConflictPolicy`: half-open conflict reports, organizer approval/denial, coordinator escalation, optional Judge/Speaker delegation (disabled for external capability tokens), and review/response deadlines.
   - `Operations`: activity tasks, durations, priorities, strictly ordered dependencies, protection windows, workload suggestions, incident review/resolution, and organizer alternatives.
   - `Performance`: deterministic snapshot metrics and recommendations.
+- `lib/src/timeline.dart`, `lib/src/incidents.dart`, `lib/src/membership.dart`, `lib/src/limits.dart`: Flexible activity timelines, many-to-many roster & access checks, correlated incident prioritization & cooldowns, and rate limiting.
+- `lib/src/auth/email_idp_endpoint.dart` & `lib/src/auth/policy.dart`: `AccountEndpoint` handling username/password sign-in, registration, and OTP-verified linking of existing email-code accounts.
 - `lib/src/recovery_endpoint.dart`:
   - `RecoveryEndpoint` (`requireLogin => true`): creates events and executes updates inside `LockMode.forUpdate` PostgreSQL transactions.
   - `AcknowledgmentEndpoint`: public endpoint accepting 24-character per-assignment capability tokens for scoped observations/acknowledgments (never delegated authority or commit).
@@ -72,7 +74,7 @@ dart format --output=none --set-exit-if-changed .
 dart test -x integration
 ```
 
-- `dart test -x integration` runs pure unit tests (`recovery_test.dart`, `operations_test.dart`, `integrations_test.dart`, `gemini_test.dart`) without starting a database.
-- `dart test` runs both unit tests and `test/integration/` (which spins up an embedded test database using `config/test.yaml` and `config/passwords.yaml` `test:` keys).
+- `dart test -x integration` runs pure unit tests (`recovery_test.dart`, `operations_test.dart`, `timeline_test.dart`, `webhook_transport_test.dart`, `integrations_test.dart`, `gemini_test.dart`) without starting a database.
+- `dart test` runs both unit tests and `test/integration/` (`recovery_test.dart`, `account_test.dart`, `membership_test.dart`, `timeline_test.dart`, spinning up an embedded test database using `config/test.yaml` and `config/passwords.yaml` `test:` keys).
 
 See [../DEVELOPMENT.md](../DEVELOPMENT.md) and [../AGENTS.md](../AGENTS.md) for full workflow and backend policy rules.

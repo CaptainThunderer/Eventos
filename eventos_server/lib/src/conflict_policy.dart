@@ -7,7 +7,7 @@ const categories = [
   'Accessibility or logistics',
   'Other',
 ];
-const roles = ['Participant', 'Judge', 'Speaker', 'Coordinator'];
+const roles = ['Participant', 'Judge', 'Speaker', 'Employee', 'Coordinator'];
 
 /// Reports and constraints live inside the same locked event as the schedule.
 /// Windows are half-open ranges of 15-minute slots from the event start.

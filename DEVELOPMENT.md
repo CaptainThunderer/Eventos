@@ -8,9 +8,9 @@ This guide covers setting up, running, testing, and troubleshooting **EVENTOS** 
 
 EVENTOS is an event scheduling, operational coordination, and policy-controlled recovery application built as a three-package Dart workspace:
 
-- **`eventos_server/`**: Serverpod `4.2.0` backend (`lib/server.dart`), PostgreSQL `recovery_event` aggregate, deterministic single-room recovery planner, conflict policy, task lifecycle, authentication, and optional Gemini / n8n integrations.
+- **`eventos_server/`**: Serverpod `4.2.0` backend (`lib/server.dart`), PostgreSQL `recovery_event` aggregate and supporting tables (`Organization`, `Handle`, `Attempt`, `IncidentCooldown`), deterministic recovery planner, flexible timeline & conflict policy, task lifecycle, authentication (`AccountEndpoint` + `ServerpodCloudEmailIdpConfig`), and optional Gemini / n8n integrations.
 - **`eventos_client/`**: Shared Serverpod client protocol package generated from server endpoints and `.spy.yaml` models.
-- **`eventos_flutter/`**: Flutter frontend (`Desk` UI in `lib/main.dart`, operational dialogs in `lib/operations.dart`, Softly theme in `lib/softly.dart`, Serverpod auth flow in `lib/screens/sign_in_screen.dart`).
+- **`eventos_flutter/`**: Flutter frontend (`Desk` UI in `lib/main.dart`, operational dialogs in `lib/operations.dart`, workspaces and flexible timelines in `lib/workspace.dart` and `lib/timeline.dart`, print theme in `lib/print_theme.dart`, Serverpod auth & policy screens in `lib/screens/`).
 - **`n8n/`**: Optional workflow exports (`eventos-recovery.json`, `eventos-operations.json`) and Node.js offline contract harnesses.
 
 **Primary workflow:** VS Code + standalone Serverpod CLI (`4.2.0`) + independent Flutter CLI (`flutter run`). **Serverpod App Studio** is optional and is **not** required to develop, run, or test EVENTOS.
@@ -260,9 +260,9 @@ dart format --output=none --set-exit-if-changed .
 dart test -x integration
 ```
 
-- `dart analyze --fatal-infos` and `dart format --output=none --set-exit-if-changed .` match [.github/workflows/analyze.yml](.github/workflows/analyze.yml) and [.github/workflows/format.yml](.github/workflows/format.yml). *(Use `dart format .` on files you edit before re-checking.)*
-- `dart test -x integration` runs fast unit tests (`recovery_test.dart`, `operations_test.dart`, `integrations_test.dart`, `gemini_test.dart`) without starting PostgreSQL or Serverpod.
-- `dart test` (without `-x integration`) includes `test/integration/` (`serverpod_test` with embedded test PostgreSQL using `config/test.yaml` and `passwords.yaml` `test:` credentials).
+- `dart analyze --fatal-infos` and `dart format --output=none --set-exit-if-changed .` match [.github/workflows/analyze.yml](.github/workflows/analyze.yml), [.github/workflows/format.yml](.github/workflows/format.yml), and [.github/workflows/verify.yml](.github/workflows/verify.yml). *(Use `dart format .` on files you edit before re-checking.)*
+- `dart test -x integration` runs fast unit tests (`recovery_test.dart`, `operations_test.dart`, `timeline_test.dart`, `webhook_transport_test.dart`, `integrations_test.dart`, `gemini_test.dart`) without starting PostgreSQL or Serverpod.
+- `dart test` (without `-x integration`) includes `test/integration/` (`recovery_test.dart`, `account_test.dart`, `membership_test.dart`, `timeline_test.dart`) with embedded test PostgreSQL using `config/test.yaml` and `passwords.yaml` `test:` credentials.
 
 ### Flutter (`D:\Coding\Eventos\eventos_flutter`)
 
@@ -272,7 +272,7 @@ flutter analyze
 flutter test
 ```
 
-- `flutter test` runs widget tests in [eventos_flutter/test/widget_test.dart](eventos_flutter/test/widget_test.dart) using a fake `Client` (`Organizer` and `Staff` views plus conflict reporting).
+- `flutter test` runs widget tests in [eventos_flutter/test/widget_test.dart](eventos_flutter/test/widget_test.dart), [eventos_flutter/test/access_test.dart](eventos_flutter/test/access_test.dart), and [eventos_flutter/test/session_test.dart](eventos_flutter/test/session_test.dart).
 
 ### n8n Offline Contract Checks (`D:\Coding\Eventos\n8n`)
 

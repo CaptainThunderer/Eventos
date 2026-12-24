@@ -32,8 +32,8 @@ EVENTOS addresses this by separating **live disruptions**, **conflict observatio
 
 ### Implemented Core Features
 
-- **Event setup & single-room scheduling:** Create future events with 2–5 participants/bookings scheduled in 15-minute slots (`RecoveryEndpoint`, `Recovery`).
-- **Private invitations & role-scoped views:** Share per-assignment invite codes (`join`) so participants, judges, speakers, and coordinators claim their seats and access role-appropriate Organizer or Staff dashboards (`Desk` in `eventos_flutter/lib/main.dart`).
+- **Event setup, organizations & scheduling:** Create private organizations and events with either classic 2–5 seat 15-minute slot schedules or flexible timed activities with custom many-to-many rosters (`RecoveryEndpoint`, `Recovery`, `Timeline`).
+- **Private invitations, accounts & role-scoped views:** Sign in with username/password (`AccountEndpoint`) or link existing email-code accounts, and join events via shared codes (pending organizer approval) or per-assignment invite codes to access role-appropriate Organizer or Staff dashboards (`Desk` in `eventos_flutter/lib/main.dart`).
 - **Tasks, prerequisites & protection windows:** Configure activity titles, expected durations (1–15 minutes), priorities, staff assignments (with workload recommendations), strictly ordered task dependencies, locked slots, and earliest/latest start bounds (`Operations`).
 - **Live execution & incident reporting:** Assigned staff start and finish ready tasks or report delays and blockers, pausing affected tasks for organizer review without mutating the official schedule.
 - **Deterministic recovery planning:** Bounded solver (`optimize`) keeps unaffected bookings fixed, respects protected slots/windows and prerequisite order, preserves already-acknowledged offers with a high change penalty, and allows up to three proposal versions before escalating to manual intervention.
@@ -66,7 +66,7 @@ flowchart LR
 
 | Path | Responsibility |
 | --- | --- |
-| `eventos_flutter/` | Cross-platform Flutter UI (`Desk` workspace, operations dialogs, Softly theme, Serverpod email auth, 3-second polling). |
+| `eventos_flutter/` | Cross-platform Flutter UI (`Desk` workspace, operations dialogs, flexible timelines, print theme, account/email auth, 3-second polling). |
 | `eventos_client/` | Generated Serverpod client protocol models and typed endpoint stubs consumed by `eventos_flutter`. |
 | `eventos_server/` | Serverpod `4.2.0` backend (`lib/server.dart`), endpoints, PostgreSQL `recovery_event` aggregate, deterministic planner, conflict/task policies, migrations, and unit/integration tests. |
 | `n8n/` | Optional n8n workflow exports (`eventos-recovery.json`, `eventos-operations.json`) and Node.js offline contract harnesses. |
@@ -244,7 +244,7 @@ node check-operations.cjs
 
 ### GitHub Actions CI Coverage
 
-Current workflows in `.github/workflows/` ([analyze.yml](.github/workflows/analyze.yml), [format.yml](.github/workflows/format.yml)) run `dart analyze --fatal-infos` and `dart format --set-exit-if-changed .` on **`eventos_server` only**. They do **not** currently run `eventos_flutter` analysis/tests, `eventos_server` tests, or `n8n` checks, so run all local checks above before opening a pull request.
+Current workflows in `.github/workflows/` ([analyze.yml](.github/workflows/analyze.yml), [format.yml](.github/workflows/format.yml), [verify.yml](.github/workflows/verify.yml)) cover server static analysis, formatting, server/Flutter test suites, and `n8n` offline contract checks (on `verify.yml`). Run all local checks above before opening a pull request.
 
 ---
 
@@ -260,6 +260,7 @@ Current workflows in `.github/workflows/` ([analyze.yml](.github/workflows/analy
 | [eventos_flutter/README.md](eventos_flutter/README.md) | Frontend architecture, entrypoints, API configuration, and widget tests |
 | [eventos_client/README.md](eventos_client/README.md) | Generated Serverpod protocol client usage and regeneration workflow |
 | [n8n/README.md](n8n/README.md) | Optional n8n webhook contracts, Resend email setup, and offline harness guide |
+| [STATUS.md](STATUS.md) | Verification status and flexible event walkthrough notes |
 | [.github/WORKFLOWS.md](.github/WORKFLOWS.md) | Summary of GitHub Actions workflows and local pre-PR verification gaps |
 
 ---

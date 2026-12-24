@@ -5,9 +5,9 @@ Flutter frontend (`flutter: ^3.44.4`) for **EVENTOS**, providing the Organizer a
 ## Responsibilities & Structure
 
 - `lib/main.dart`: Application entrypoint (`MyApp` and `Desk`), 3-second polling loop, event creation/join flows, timeline/recovery/conflict views, and backend error-code snackbar mapping.
-- `lib/operations.dart`: `part of 'main.dart'` containing organizer and staff operational dialogs (task configuration, prerequisite selection, delay/blocker reporting, AI/manual recovery actions, performance reporting, and client email preview/approval).
-- `lib/softly.dart`: Softly theme (`Outfit` and `Reenie Beanie` fonts, color tokens, `PaperGrain`, `Brand`).
-- `lib/screens/sign_in_screen.dart`: `SignInScreen` wrapping `Desk` with `serverpod_auth_idp_flutter`'s `SignInWidget`.
+- `lib/operations.dart`, `lib/workspace.dart`, `lib/timeline.dart`: `part of 'main.dart'` files containing organizer and staff operational dialogs, private organization & event history workspaces, custom rosters, flexible activity timelines, incident intelligence, and client email preview/approval.
+- `lib/print_theme.dart`: Editorial print theme (`Anton`, `Outfit`, and `Reenie Beanie` fonts and color tokens).
+- `lib/screens/sign_in_screen.dart` & `lib/screens/policy.dart`: `SignInScreen` wrapping `Desk` with username/password login, registration, existing email-code account linking, and client-side input validation.
 - `lib/client.dart`: Initializes the global `eventos_client` `Client` with `FlutterConnectivityMonitor` and `FlutterAuthSessionManager`.
 - `lib/driver.dart`: `flutter_driver` entrypoint (`enableTextEntryEmulation: false`), configured in `../eventos_server/pubspec.yaml` (`serverpod.flutter_apps.eventos` on `web-server`).
 - `assets/config.json`: Default local API URL (`{"apiUrl": "http://localhost:8180"}`).
@@ -48,4 +48,4 @@ flutter analyze
 flutter test
 ```
 
-[test/widget_test.dart](test/widget_test.dart) exercises Organizer, Staff mobile, and conflict-reporting UI flows against a fake `Client`. See [../DEVELOPMENT.md](../DEVELOPMENT.md) for the full developer guide.
+Test suites under `test/` (`widget_test.dart`, `access_test.dart`, `session_test.dart`) exercise Organizer, Staff, responsive viewport sizes, access/session flows, and conflict-reporting UI flows. See [../DEVELOPMENT.md](../DEVELOPMENT.md) for the full developer guide.
